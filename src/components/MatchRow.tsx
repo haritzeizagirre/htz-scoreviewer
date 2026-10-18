@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
-import { Star, ChevronRight } from 'lucide-react-native';
+import Star from 'lucide-react-native/icons/star';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import { Match, MatchTeam } from '../services/types';
 import { formatMatchSchedule } from '../services/dateUtils';
 import {

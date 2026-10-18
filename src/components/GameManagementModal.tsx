@@ -7,14 +7,12 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import {
-  X,
-  Gamepad2,
-  CheckCircle2,
-  Sliders,
-  Sparkles,
-  ShieldAlert,
-} from 'lucide-react-native';
+import X from 'lucide-react-native/icons/x';
+import Gamepad2 from 'lucide-react-native/icons/gamepad-2';
+import CheckCircle2 from 'lucide-react-native/icons/circle-check-big';
+import Sliders from 'lucide-react-native/icons/sliders-vertical';
+import Sparkles from 'lucide-react-native/icons/sparkles';
+import ShieldAlert from 'lucide-react-native/icons/shield-alert';
 import { HtzCard, HtzToggle, HtzButton, HtzChip } from './htz';
 import { htzTokens } from './htz/tokens';
 import { MarqueeText } from './MarqueeText';

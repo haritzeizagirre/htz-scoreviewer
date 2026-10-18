@@ -10,23 +10,21 @@ import {
   Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  Trophy,
-  MapPin,
-  Calendar,
-  Layers,
-  Star,
-  Flame,
-  Clock,
-  Globe,
-  Tv,
-  ExternalLink,
-  ArrowLeft,
-  BarChart3,
-  Info,
-  Activity,
-  Users,
-} from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
+import MapPin from 'lucide-react-native/icons/map-pin';
+import Calendar from 'lucide-react-native/icons/calendar';
+import Layers from 'lucide-react-native/icons/layers';
+import Star from 'lucide-react-native/icons/star';
+import Flame from 'lucide-react-native/icons/flame';
+import Clock from 'lucide-react-native/icons/clock';
+import Globe from 'lucide-react-native/icons/globe';
+import Tv from 'lucide-react-native/icons/tv';
+import ExternalLink from 'lucide-react-native/icons/external-link';
+import ArrowLeft from 'lucide-react-native/icons/arrow-left';
+import BarChart3 from 'lucide-react-native/icons/chart-column';
+import Info from 'lucide-react-native/icons/info';
+import Activity from 'lucide-react-native/icons/activity';
+import Users from 'lucide-react-native/icons/users';
 import { Match, SportCategory } from '../services/types';
 import { formatMatchSchedule } from '../services/dateUtils';
 import { getCurrentMapNumber, isLiveRoundScoreFinished } from '../services/matchScoreUtils';

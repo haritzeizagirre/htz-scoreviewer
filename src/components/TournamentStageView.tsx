@@ -8,7 +8,8 @@ import { TournamentTeamsView } from './TournamentTeamsView';
 import { MatchCard } from './MatchCard';
 import { HtzCard } from './htz';
 import { htzTokens } from './htz/tokens';
-import { Trophy, Calendar } from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Calendar from 'lucide-react-native/icons/calendar';
 
 interface TournamentStageViewProps {
   stage: TournamentStage;

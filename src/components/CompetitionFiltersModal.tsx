@@ -7,14 +7,12 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import {
-  X,
-  SlidersHorizontal,
-  CheckCircle2,
-  RotateCcw,
-  Globe,
-  Trophy,
-} from 'lucide-react-native';
+import X from 'lucide-react-native/icons/x';
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
+import CheckCircle2 from 'lucide-react-native/icons/circle-check-big';
+import RotateCcw from 'lucide-react-native/icons/rotate-ccw';
+import Globe from 'lucide-react-native/icons/globe';
+import Trophy from 'lucide-react-native/icons/trophy';
 import { HtzButton, HtzBadge } from './htz';
 import { htzTokens } from './htz/tokens';
 import { MatchRegion } from '../services/types';

@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
-import { Star, Clock, Flame, CheckCircle2, Globe } from 'lucide-react-native';
+import Star from 'lucide-react-native/icons/star';
+import Clock from 'lucide-react-native/icons/clock';
+import Flame from 'lucide-react-native/icons/flame';
+import CheckCircle2 from 'lucide-react-native/icons/circle-check-big';
+import Globe from 'lucide-react-native/icons/globe';
 import { Match, MatchRegion, SportCategory } from '../services/types';
 import { formatMatchSchedule } from '../services/dateUtils';
 import { getCurrentMapNumber, isLiveRoundScoreFinished } from '../services/matchScoreUtils';

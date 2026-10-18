@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { BarChart3 } from 'lucide-react-native';
+import BarChart3 from 'lucide-react-native/icons/chart-column';
 import { FootballTeamStats, Match } from '../../services/types';
 import { HtzCard } from '../htz';
 import { htzTokens } from '../htz/tokens';

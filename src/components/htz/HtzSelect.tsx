@@ -9,7 +9,8 @@ import {
   StyleProp,
   ViewStyle,
 } from 'react-native';
-import { ChevronDown, Check } from 'lucide-react-native';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import Check from 'lucide-react-native/icons/check';
 import { htzTokens } from './tokens';
 import { MarqueeText } from '../MarqueeText';
 

@@ -1,6 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { AlertTriangle, Clock, RefreshCw, RotateCcw } from 'lucide-react-native';
+import AlertTriangle from 'lucide-react-native/icons/triangle-alert';
+import Clock from 'lucide-react-native/icons/clock';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import RotateCcw from 'lucide-react-native/icons/rotate-ccw';
 import { Match } from '../../services/types';
 import { formatMatchSchedule } from '../../services/dateUtils';
 import { HtzCard } from '../htz';

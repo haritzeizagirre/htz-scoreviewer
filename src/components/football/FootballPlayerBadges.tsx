@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Footprints } from 'lucide-react-native';
+import Footprints from 'lucide-react-native/icons/footprints';
 import { GameLogo } from '../GameLogo';
 import { PlayerContribution, ratingColor } from './helpers';
 

@@ -7,17 +7,15 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import {
-  Watch,
-  Copy,
-  CheckCircle2,
-  Sliders,
-  QrCode,
-  Sparkles,
-  ChevronDown,
-  ChevronUp,
-  FileCode,
-} from 'lucide-react-native';
+import Watch from 'lucide-react-native/icons/watch';
+import Copy from 'lucide-react-native/icons/copy';
+import CheckCircle2 from 'lucide-react-native/icons/circle-check-big';
+import Sliders from 'lucide-react-native/icons/sliders-vertical';
+import QrCode from 'lucide-react-native/icons/qr-code';
+import Sparkles from 'lucide-react-native/icons/sparkles';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import FileCode from 'lucide-react-native/icons/file-code';
 import { Gtr3ConfigState } from '../services/types';
 import { Gtr3SyncService } from '../services/gtr3SyncService';
 import {

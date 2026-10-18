@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Trophy } from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
 import { htzTokens } from './tokens';
 import { GameLogo } from '../GameLogo';
 

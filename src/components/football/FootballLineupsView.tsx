@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { AlertTriangle } from 'lucide-react-native';
+import AlertTriangle from 'lucide-react-native/icons/triangle-alert';
 import { FootballLineupPlayer, Match, PlayerInfo } from '../../services/types';
 import { HtzCard } from '../htz';
 import { htzTokens } from '../htz/tokens';

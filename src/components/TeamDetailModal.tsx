@@ -10,14 +10,12 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import {
-  ArrowLeft,
-  Star,
-  Shield,
-  MapPin,
-  Users,
-  AlertCircle,
-} from 'lucide-react-native';
+import ArrowLeft from 'lucide-react-native/icons/arrow-left';
+import Star from 'lucide-react-native/icons/star';
+import Shield from 'lucide-react-native/icons/shield';
+import MapPin from 'lucide-react-native/icons/map-pin';
+import Users from 'lucide-react-native/icons/users';
+import AlertCircle from 'lucide-react-native/icons/circle-alert';
 import { Match, TeamCatalogItem } from '../services/types';
 import { getKnownTeamRoster } from '../services/scoreService';
 import { HtzCard, HtzBadge } from './htz';

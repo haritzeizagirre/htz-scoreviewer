@@ -8,17 +8,15 @@ import {
   Image,
   TextInput,
 } from 'react-native';
-import {
-  Trophy,
-  Search,
-  Star,
-  Globe,
-  Calendar,
-  ChevronRight,
-  SlidersHorizontal,
-  Flame,
-  X,
-} from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Search from 'lucide-react-native/icons/search';
+import Star from 'lucide-react-native/icons/star';
+import Globe from 'lucide-react-native/icons/globe';
+import Calendar from 'lucide-react-native/icons/calendar';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
+import Flame from 'lucide-react-native/icons/flame';
+import X from 'lucide-react-native/icons/x';
 import {
   TournamentItem,
   SportCategory,

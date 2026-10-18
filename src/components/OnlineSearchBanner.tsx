@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { Sparkles } from 'lucide-react-native';
+import Sparkles from 'lucide-react-native/icons/sparkles';
 import { htzTokens } from './htz/tokens';
 
 /** Estado de la última búsqueda online: sin tokens, sin resultados o con resultados. */

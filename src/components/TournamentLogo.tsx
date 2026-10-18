@@ -3,7 +3,7 @@ import { View, Image, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { GameLogo } from './GameLogo';
 import { SportCategory, TournamentTier } from '../services/types';
 import { htzTokens } from './htz/tokens';
-import { Trophy } from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
 
 interface TournamentLogoProps {
   logo?: string;

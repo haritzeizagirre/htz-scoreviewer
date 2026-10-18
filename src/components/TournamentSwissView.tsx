@@ -18,7 +18,8 @@ import { TournamentStandingsTable } from './TournamentStandingsTable';
 import { MarqueeText } from './MarqueeText';
 import { HtzCard, HtzChip } from './htz';
 import { htzTokens } from './htz/tokens';
-import { Flame, Shield } from 'lucide-react-native';
+import Flame from 'lucide-react-native/icons/flame';
+import Shield from 'lucide-react-native/icons/shield';
 
 interface TournamentSwissViewProps {
   rounds: SwissRound[];

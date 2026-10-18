@@ -11,7 +11,12 @@ import { TournamentParticipant, SportCategory, PlayerInfo } from '../services/ty
 import { HtzCard, HtzInput, HtzBadge } from './htz';
 import { htzTokens } from './htz/tokens';
 import { MarqueeText } from './MarqueeText';
-import { Shield, ChevronDown, ChevronUp, User, Globe, Search } from 'lucide-react-native';
+import Shield from 'lucide-react-native/icons/shield';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import User from 'lucide-react-native/icons/user';
+import Globe from 'lucide-react-native/icons/globe';
+import Search from 'lucide-react-native/icons/search';
 
 interface TournamentTeamsViewProps {
   participants: TournamentParticipant[];

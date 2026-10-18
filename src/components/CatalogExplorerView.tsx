@@ -9,20 +9,18 @@ import {
   BackHandler,
   TextInput,
 } from 'react-native';
-import {
-  Search,
-  X,
-  Star,
-  Trophy,
-  Shield,
-  Globe,
-  Calendar,
-  SlidersHorizontal,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  MapPin,
-} from 'lucide-react-native';
+import Search from 'lucide-react-native/icons/search';
+import X from 'lucide-react-native/icons/x';
+import Star from 'lucide-react-native/icons/star';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Shield from 'lucide-react-native/icons/shield';
+import Globe from 'lucide-react-native/icons/globe';
+import Calendar from 'lucide-react-native/icons/calendar';
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import MapPin from 'lucide-react-native/icons/map-pin';
 import {
   TournamentItem,
   TeamCatalogItem,

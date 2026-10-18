@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
-import { Target, Ban, ChevronDown, ChevronUp } from 'lucide-react-native';
+import Target from 'lucide-react-native/icons/target';
+import Ban from 'lucide-react-native/icons/ban';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
 import { MarqueeText } from './MarqueeText';
 import { htzTokens } from './htz/tokens';
 

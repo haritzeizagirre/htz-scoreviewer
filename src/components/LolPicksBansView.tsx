@@ -8,7 +8,13 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
-import { ExternalLink, Shield, RefreshCw, AlertTriangle, Clock, Ban, Sparkles } from 'lucide-react-native';
+import ExternalLink from 'lucide-react-native/icons/external-link';
+import Shield from 'lucide-react-native/icons/shield';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import AlertTriangle from 'lucide-react-native/icons/triangle-alert';
+import Clock from 'lucide-react-native/icons/clock';
+import Ban from 'lucide-react-native/icons/ban';
+import Sparkles from 'lucide-react-native/icons/sparkles';
 import { LolTeamGame, LolPick } from '../services/types';
 import { LolScraperService, LolMatchResult } from '../services/lolScraperService';
 import { MarqueeText } from './MarqueeText';

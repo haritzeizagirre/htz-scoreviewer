@@ -9,16 +9,14 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
-import {
-  Trophy,
-  ExternalLink,
-  Layers,
-  Sparkles,
-  Shield,
-  Flame,
-  Globe,
-  Clock,
-} from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
+import ExternalLink from 'lucide-react-native/icons/external-link';
+import Layers from 'lucide-react-native/icons/layers';
+import Sparkles from 'lucide-react-native/icons/sparkles';
+import Shield from 'lucide-react-native/icons/shield';
+import Flame from 'lucide-react-native/icons/flame';
+import Globe from 'lucide-react-native/icons/globe';
+import Clock from 'lucide-react-native/icons/clock';
 import { VlrMatchData, VlrMapData, VlrPlayerStats } from '../services/types';
 import { VlrScraperService } from '../services/vlrScraperService';
 import { MarqueeText } from './MarqueeText';

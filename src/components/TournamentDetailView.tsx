@@ -10,23 +10,21 @@ import {
   RefreshControl,
   Linking,
 } from 'react-native';
-import {
-  ArrowLeft,
-  Trophy,
-  Star,
-  Globe,
-  Calendar,
-  Layers,
-  Users,
-  Flame,
-  Clock,
-  GitBranch,
-  Info,
-  Tv,
-  ExternalLink,
-  MapPin,
-  Coins,
-} from 'lucide-react-native';
+import ArrowLeft from 'lucide-react-native/icons/arrow-left';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Star from 'lucide-react-native/icons/star';
+import Globe from 'lucide-react-native/icons/globe';
+import Calendar from 'lucide-react-native/icons/calendar';
+import Layers from 'lucide-react-native/icons/layers';
+import Users from 'lucide-react-native/icons/users';
+import Flame from 'lucide-react-native/icons/flame';
+import Clock from 'lucide-react-native/icons/clock';
+import GitBranch from 'lucide-react-native/icons/git-branch';
+import Info from 'lucide-react-native/icons/info';
+import Tv from 'lucide-react-native/icons/tv';
+import ExternalLink from 'lucide-react-native/icons/external-link';
+import MapPin from 'lucide-react-native/icons/map-pin';
+import Coins from 'lucide-react-native/icons/coins';
 import {
   TournamentItem,
   TournamentFullDetail,

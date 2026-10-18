@@ -9,7 +9,10 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
-import { ExternalLink, Shield, Flame, Clock } from 'lucide-react-native';
+import ExternalLink from 'lucide-react-native/icons/external-link';
+import Shield from 'lucide-react-native/icons/shield';
+import Flame from 'lucide-react-native/icons/flame';
+import Clock from 'lucide-react-native/icons/clock';
 import { R6MatchData, R6PlayerStats } from '../services/types';
 import { R6StatsService } from '../services/r6StatsService';
 import { MarqueeText } from './MarqueeText';

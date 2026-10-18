@@ -9,16 +9,14 @@ import {
   Switch,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import {
-  Bell,
-  BellOff,
-  ChevronDown,
-  ChevronUp,
-  RotateCcw,
-  X,
-  CloudUpload,
-  Search,
-} from 'lucide-react-native';
+import Bell from 'lucide-react-native/icons/bell';
+import BellOff from 'lucide-react-native/icons/bell-off';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import RotateCcw from 'lucide-react-native/icons/rotate-ccw';
+import X from 'lucide-react-native/icons/x';
+import CloudUpload from 'lucide-react-native/icons/cloud-upload';
+import Search from 'lucide-react-native/icons/search';
 import {
   Gtr3ConfigState,
   NotificationEventKey,

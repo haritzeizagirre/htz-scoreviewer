@@ -20,6 +20,7 @@ import {
   TournamentItem,
   TeamCatalogItem,
   LiveRoundScore,
+  MatchSourceState,
   MatchSourceStatus,
   TeamFormEntry,
   HeadToHeadEntry,
@@ -32,6 +33,20 @@ import { FootballStatsService } from './footballStatsService';
 // Margen máximo (en horas) para mostrar partidos finalizados en la pantalla principal.
 // Evita que se cuelen resultados de hace casi una semana en "Finalizados".
 const FINISHED_MATCHES_MAX_AGE_HOURS = 48;
+
+/**
+ * Tiempo máximo que la app espera antes de la primera pintura. Si alguna fuente
+ * tarda más, se pinta con las que ya hayan respondido y, en cuanto llegue la
+ * que faltaba, se actualiza la lista sin haber bloqueado la pantalla.
+ */
+const PRIMARY_SOURCE_BUDGET_MS = 3800;
+
+/**
+ * Si VLR (scraper, sin API oficial) falla o bloquea, no se reintenta en cada
+ * refresco: se evita sumar 3,5 s de espera una y otra vez. Se reintenta al minuto.
+ */
+let VLR_COOLDOWN_UNTIL = 0;
+const VLR_COOLDOWN_MS = 60_000;
 
 export function cleanTeamName(name: string): string {
   return (name || '')
@@ -58,15 +73,60 @@ export function areTeamsMatching(a1: string, b1: string, a2: string, b2: string)
 }
 
 /**
- * Consulta GET contra la API de PandaScore (vía proxy local en web para evitar CORS).
- * Devuelve [] si la respuesta no es un array o si la petición falla.
+ * Caché por endpoint de PandaScore. La carga principal lanza hasta 13 peticiones
+ * y muchas se repiten al cambiar favoritos o al volver a la app; los resultados
+ * ya jugados no cambian y los próximos tampoco cada pocos segundos.
  */
-async function fetchPandaEndpoint(token: string, endpoint: string): Promise<any[]> {
+const PANDA_ENDPOINT_CACHE = new Map<string, { ts: number; data: any[] }>();
+const PANDA_CACHE_MAX_ENTRIES = 120;
+
+function pandaCacheTtl(endpoint: string): number {
+  // Partidos terminados: estables durante minutos.
+  if (endpoint.includes('/matches/past')) return 10 * 60_000;
+  // En directo: margen corto para no enseñar un marcador viejo.
+  if (endpoint.includes('/matches/running')) return 20_000;
+  // Próximos y ligas concretas: el calendario cambia poco.
+  if (endpoint.includes('/matches/upcoming') || endpoint.includes('/leagues/')) return 2 * 60_000;
+  return 60_000;
+}
+
+function cachePandaEndpoint(key: string, data: any[]): void {
+  if (data.length === 0) return; // No cachear vacíos: pueden aparecer partidos nuevos.
+  PANDA_ENDPOINT_CACHE.set(key, { ts: Date.now(), data });
+  if (PANDA_ENDPOINT_CACHE.size > PANDA_CACHE_MAX_ENTRIES) {
+    for (const oldKey of [...PANDA_ENDPOINT_CACHE.keys()].slice(0, 20)) {
+      PANDA_ENDPOINT_CACHE.delete(oldKey);
+    }
+  }
+}
+
+/**
+ * Consulta GET contra la API de PandaScore (vía proxy local en web para evitar CORS).
+ * Devuelve `null` si la petición falla (red, timeout, HTTP no-ok o respuesta no
+ * array) para que la carga principal pueda marcar la fuente en error. Un array
+ * vacío es una respuesta válida: la consulta funcionó y no había partidos.
+ */
+async function fetchPandaEndpoint(
+  token: string,
+  endpoint: string,
+  forceRefresh = false
+): Promise<any[] | null> {
   const cleanToken = token.trim();
-  if (!cleanToken) return [];
+  if (!cleanToken) return null;
+
+  const cacheKey = `${cleanToken}::${endpoint}`;
+  if (!forceRefresh) {
+    const cached = PANDA_ENDPOINT_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < pandaCacheTtl(endpoint)) {
+      return cached.data;
+    }
+  }
+
   const isWeb = Platform.OS === 'web';
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 4500);
+  // 3,5 s por petición: la carga principal tiene además un presupuesto global
+  // (PRIMARY_SOURCE_BUDGET_MS) para que una cola lenta no bloquee la pantalla.
+  const timeoutId = setTimeout(() => controller.abort(), 3500);
 
   // 1. En Web: ir directamente al proxy local para evitar bloqueos y timeouts de CORS del navegador
   if (isWeb) {
@@ -76,12 +136,15 @@ async function fetchPandaEndpoint(token: string, endpoint: string): Promise<any[
       clearTimeout(timeoutId);
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json)) return json;
+        if (Array.isArray(json)) {
+          cachePandaEndpoint(cacheKey, json);
+          return json;
+        }
       }
     } catch (proxyErr) {
       console.warn(`Proxy PandaScore (${endpoint}) falló:`, proxyErr);
     }
-    return [];
+    return null;
   }
 
   // 2. En Native (Android / iOS): llamada directa de máxima velocidad (sin proxy, sin CORS)
@@ -92,13 +155,16 @@ async function fetchPandaEndpoint(token: string, endpoint: string): Promise<any[
     clearTimeout(timeoutId);
     if (res.ok) {
       const json = await res.json();
-      if (Array.isArray(json)) return json;
+      if (Array.isArray(json)) {
+        cachePandaEndpoint(cacheKey, json);
+        return json;
+      }
     }
   } catch (err) {
     console.warn(`Llamada directa PandaScore (${endpoint}) falló:`, err);
   }
 
-  return [];
+  return null;
 }
 
 /** Nombre en minúsculas, sin acentos y con espacios simples (comparación). */
@@ -3531,15 +3597,23 @@ export const ScoreService = {
    * Igual que fetchAllMatches, pero devuelve además el estado de cada fuente
    * consultada (VLR, PandaScore, Football-Data) para el indicador de frescura.
    */
-  async fetchAllMatchesWithStatus(config: {
-    pandaToken?: string;
-    footballToken?: string;
-    favoriteTeams: string[];
-    favoriteTournaments?: string[];
-    enabledGames: Record<string, boolean>;
-    forceRefresh?: boolean;
-  }): Promise<{ matches: Match[]; sources: MatchSourceStatus[] }> {
-    let combined: Match[] = [];
+  async fetchAllMatchesWithStatus(
+    config: {
+      pandaToken?: string;
+      footballToken?: string;
+      favoriteTeams: string[];
+      favoriteTournaments?: string[];
+      enabledGames: Record<string, boolean>;
+      forceRefresh?: boolean;
+    },
+    /**
+     * Se llama en cuanto están las fuentes principales (sin los enriquecimientos
+     * opcionales de Gezzly/FotMob). Permite pintar la lista al instante y dejar
+     * los detalles para unos segundos después.
+     */
+    onPartial?: (result: { matches: Match[]; sources: MatchSourceStatus[] }) => void
+  ): Promise<{ matches: Match[]; sources: MatchSourceStatus[] }> {
+    const loadStartedAt = Date.now();
 
     const hasPanda = Boolean(config.pandaToken && config.pandaToken.trim().length > 5);
     const hasFootball = Boolean(config.footballToken && config.footballToken.trim().length > 5);
@@ -3555,21 +3629,274 @@ export const ScoreService = {
     const valEnabled = !config.enabledGames || config.enabledGames.valorant !== false;
     const footballEnabled = !config.enabledGames || config.enabledGames.football !== false;
 
-    // Ejecutar todas las fuentes en paralelo sin caché para datos 100% frescos y carga ultra rápida
-    const [pandaRes, footballRes, vlrRes] = await Promise.all([
+    // Fuentes principales en paralelo. Cada una actualiza su resultado en cuanto
+    // llega: la lista se pinta con las que respondan antes del presupuesto y se
+    // repinta al aparecer las lentas (sin descartarlas).
+    type SourceResult = { state: MatchSourceState; matches: Match[] };
+    let pandaRes: SourceResult =
+      hasPanda && esportsEnabled
+        ? { state: 'error', matches: [] }
+        : { state: 'skipped', matches: [] };
+    let footballRes: SourceResult =
+      hasFootball && footballEnabled
+        ? { state: 'error', matches: [] }
+        : { state: 'skipped', matches: [] };
+    let vlrRes: SourceResult = valEnabled
+      ? { state: 'error', matches: [] }
+      : { state: 'skipped', matches: [] };
+
+    // Combina las fuentes actuales (se recalcula en cada actualización parcial).
+    const buildCombined = (): Match[] => {
+      const pandaMatches = pandaRes.matches;
+      const footballMatches = footballRes.matches;
+      const vlrLiveMatches = vlrRes.matches;
+
+      // Fusionar datos de marcadores de rondas en directo de VLR en los partidos de PandaScore
+      const matchedVlrHrefs = new Set<string>();
+      for (const pm of pandaMatches) {
+        if (pm.game === 'VALORANT') {
+          const vlrMatch = vlrLiveMatches.find((vm) =>
+            areTeamsMatching(pm.teamA.name, pm.teamB.name, vm.teamA.name, vm.teamB.name)
+          );
+
+          if (vlrMatch) {
+            matchedVlrHrefs.add(vlrMatch.id);
+            pm.status = 'LIVE';
+            pm.timeInfo = 'EN DIRECTO';
+            // VLR es la fuente autoritativa del estado en directo: su desglose de
+            // mapas sustituye al de PandaScore aunque ahora no haya un mapa en curso.
+            if (pm.details) {
+              pm.details.roundOrMap = undefined;
+              if (vlrMatch.details?.gamesBreakdown && vlrMatch.details.gamesBreakdown.length > 0) {
+                pm.details.gamesBreakdown = vlrMatch.details.gamesBreakdown;
+              }
+            }
+            // Entre mapas (el anterior terminó y el siguiente no empezó) no se arrastra
+            // el tanteo de rondas del mapa terminado (evita "1-0" junto a "13-8").
+            pm.liveRoundScore = vlrMatch.liveRoundScore;
+            if (typeof vlrMatch.teamA.score === 'number' && typeof vlrMatch.teamB.score === 'number') {
+              pm.teamA.score = Math.max(typeof pm.teamA.score === 'number' ? pm.teamA.score : 0, vlrMatch.teamA.score);
+              pm.teamB.score = Math.max(typeof pm.teamB.score === 'number' ? pm.teamB.score : 0, vlrMatch.teamB.score);
+            }
+            if (pm.details?.gamesBreakdown) {
+              const finishedA = pm.details.gamesBreakdown.filter((g) => g.winnerTeam === 'A').length;
+              const finishedB = pm.details.gamesBreakdown.filter((g) => g.winnerTeam === 'B').length;
+              if (typeof pm.teamA.score === 'number' && pm.teamA.score < finishedA) pm.teamA.score = finishedA;
+              if (typeof pm.teamB.score === 'number' && pm.teamB.score < finishedB) pm.teamB.score = finishedB;
+            }
+          }
+        }
+      }
+
+      // Partidos en directo de VLR que no estuvieran en PandaScore
+      const unmergedVlr = vlrLiveMatches.filter((vm) => !matchedVlrHrefs.has(vm.id));
+
+      let combined: Match[] = [];
+
+      if (footballEnabled && footballMatches.length > 0) {
+        combined = [...combined, ...footballMatches];
+      }
+
+      if (esportsEnabled && pandaMatches.length > 0) {
+        combined = [...combined, ...pandaMatches];
+      }
+
+      if (unmergedVlr.length > 0) {
+        combined = [...combined, ...unmergedVlr];
+      }
+
+      // Para cualquier otro partido en directo de esports con mapas en juego,
+      // asegurar liveRoundScore — pero solo con el tanteo REAL del mapa: antes se
+      // rellenaba con el marcador de la serie cuando la fuente no traía rondas
+      // (R6 y CS2 en directo) y la insignia mostraba "1-0".
+      for (const m of combined) {
+        if (m.status === 'LIVE' && !m.liveRoundScore && m.details?.gamesBreakdown) {
+          const runningMap = m.details.gamesBreakdown.find((g) => g.status === 'running');
+          if (
+            runningMap &&
+            typeof runningMap.scoreA === 'number' &&
+            typeof runningMap.scoreB === 'number'
+          ) {
+            m.liveRoundScore = {
+              scoreA: runningMap.scoreA,
+              scoreB: runningMap.scoreB,
+              mapName: runningMap.mapName,
+              mapNumber: runningMap.position,
+              roundOrTime: `${runningMap.mapName || 'Mapa'}: ${runningMap.scoreA}-${runningMap.scoreB}`,
+            };
+          }
+        }
+      }
+
+      return combined;
+    };
+
+    // Construye el resultado final (filtros, favoritos, orden y estado de fuentes).
+    const buildResult = (): { matches: Match[]; sources: MatchSourceStatus[] } => {
+      const combined = buildCombined();
+
+      // Filtrar estrictamente cada deporte por si el usuario lo tiene desactivado individualmente
+      const filtered = config.enabledGames
+        ? combined.filter((m) => isGameCategoryEnabled(m.game, config.enabledGames))
+        : combined;
+
+      // Marcar favoritos (Equipos y Torneos)
+      const favTournaments = config.favoriteTournaments || [];
+      const tagged = filtered.map((m) => {
+        const isFavTournament = isTournamentFavorite(
+          m.league,
+          m.details?.tournamentStage,
+          favTournaments,
+          m.masterTournamentId
+        );
+        const isFavA = isTeamFavorite(m.teamA.name, m.teamA.shortName, config.favoriteTeams);
+        const isFavB = isTeamFavorite(m.teamB.name, m.teamB.shortName, config.favoriteTeams);
+        const hasFav = isFavTournament || isFavA || isFavB;
+        return {
+          ...m,
+          teamA: { ...m.teamA, isFav: isFavA },
+          teamB: { ...m.teamB, isFav: isFavB },
+          hasFav,
+          isFavTournament,
+        };
+      });
+
+      // Solo resultados recientes: se descartan los partidos finalizados que superen
+      // el margen configurado (48 h). Los partidos sin fecha fiable se conservan.
+      const finishedCutoff = Date.now() - FINISHED_MATCHES_MAX_AGE_HOURS * 60 * 60 * 1000;
+      const recentTagged = tagged.filter((m) => {
+        if (m.status !== 'FINISHED' || !m.startTimeIso) return true;
+        const startMs = new Date(m.startTimeIso).getTime();
+        if (isNaN(startMs)) return true;
+        return startMs >= finishedCutoff;
+      });
+
+      // Ordenación profesional:
+      // - 1. En Directo (LIVE) arriba de todo
+      // - 2. Equipos favoritos destacados
+      // - 3. Próximos partidos ordenados por cercanía (los más próximos primero)
+      // - 4. Partidos finalizados ordenados por los más recientes primero
+      recentTagged.sort((a, b) => {
+        if (a.status === 'LIVE' && b.status !== 'LIVE') return -1;
+        if (b.status === 'LIVE' && a.status !== 'LIVE') return 1;
+
+        if (a.hasFav && !b.hasFav) return -1;
+        if (!a.hasFav && b.hasFav) return 1;
+
+        if (a.status === 'UPCOMING' && b.status === 'FINISHED') return -1;
+        if (a.status === 'FINISHED' && b.status === 'UPCOMING') return 1;
+
+        const timeA = new Date(a.startTimeIso).getTime() || 0;
+        const timeB = new Date(b.startTimeIso).getTime() || 0;
+
+        if (a.status === 'UPCOMING') {
+          return timeA - timeB; // Más cercano primero
+        }
+        if (a.status === 'FINISHED') {
+          return timeB - timeA; // Más reciente primero
+        }
+
+        return 0;
+      });
+
+      // Estado de cada fuente para el indicador de frescura de la cabecera.
+      const sources: MatchSourceStatus[] = [
+        {
+          id: 'vlr',
+          label: 'VLR',
+          state: vlrRes.state,
+          count: vlrRes.matches.length,
+          reason: vlrRes.state === 'skipped' ? 'disabled' : undefined,
+        },
+        {
+          id: 'pandascore',
+          label: 'PandaScore',
+          state: pandaRes.state,
+          count: pandaRes.matches.length,
+          reason: pandaRes.state === 'skipped' ? (hasPanda ? 'disabled' : 'no-token') : undefined,
+        },
+        {
+          id: 'football',
+          label: 'Fútbol',
+          state: footballRes.state,
+          count: footballRes.matches.length,
+          reason: footballRes.state === 'skipped' ? (hasFootball ? 'disabled' : 'no-token') : undefined,
+        },
+      ];
+
+      return { matches: recentTagged, sources };
+    };
+
+    // Emisión progresiva: primera pintura al vencer el presupuesto o cuando
+    // terminen todas las fuentes; después se repinta al llegar cada fuente tardía.
+    const totalSources = 3;
+    let partialEmitted = false;
+    let settledCount = 0;
+    let budgetExpired = false;
+    let budgetTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const emitResult = () => {
+      if (!onPartial) return;
+      try {
+        onPartial(buildResult());
+      } catch (cbErr) {
+        console.warn('Error al entregar los partidos principales:', cbErr);
+      }
+      if (!partialEmitted) {
+        partialEmitted = true;
+        if (__DEV__) {
+          console.log(`[ScoreViewer] Fuentes principales en ${Date.now() - loadStartedAt} ms`);
+        }
+      }
+    };
+
+    const maybeEmitResult = () => {
+      if (!onPartial) return;
+      if (!partialEmitted) {
+        if (budgetExpired || settledCount >= totalSources) emitResult();
+        return;
+      }
+      // Ya se pintó antes de tener todas las fuentes: repintar con cada fuente
+      // nueva (incluida la última, para no esperar a los enriquecimientos).
+      emitResult();
+    };
+
+    if (onPartial) {
+      budgetTimer = setTimeout(() => {
+        budgetExpired = true;
+        maybeEmitResult();
+      }, PRIMARY_SOURCE_BUDGET_MS);
+    }
+
+    const trackSource = (work: Promise<SourceResult>, apply: (res: SourceResult) => void) =>
+      work.then((res) => {
+        apply(res);
+        settledCount += 1;
+        if (settledCount >= totalSources && budgetTimer) {
+          clearTimeout(budgetTimer);
+          budgetTimer = null;
+        }
+        maybeEmitResult();
+        return res;
+      });
+
+    const pandaWork: Promise<SourceResult> =
       hasPanda && esportsEnabled
         ? this.fetchPandaScore(
             config.pandaToken!,
             config.favoriteTeams,
             config.favoriteTournaments,
-            config.enabledGames
+            config.enabledGames,
+            config.forceRefresh
           )
             .then((matches) => ({ state: 'ok' as const, matches }))
             .catch((err) => {
               console.warn('PandaScore API error:', err);
               return { state: 'error' as const, matches: [] as Match[] };
             })
-        : Promise.resolve({ state: 'skipped' as const, matches: [] as Match[] }),
+        : Promise.resolve({ state: 'skipped' as const, matches: [] as Match[] });
+
+    const footballWork: Promise<SourceResult> =
       hasFootball && footballEnabled
         ? this.fetchFootball(config.footballToken!)
             .then((matches) => ({ state: 'ok' as const, matches }))
@@ -3577,213 +3904,68 @@ export const ScoreService = {
               console.warn('Football-Data API error:', err);
               return { state: 'error' as const, matches: [] as Match[] };
             })
-        : Promise.resolve({ state: 'skipped' as const, matches: [] as Match[] }),
-      valEnabled
-        ? this.fetchLiveVlrMatches()
-            .then((matches) => ({ state: 'ok' as const, matches }))
-            .catch((err) => {
-              console.warn('VLR Live Scraper error:', err);
-              return { state: 'error' as const, matches: [] as Match[] };
-            })
-        : Promise.resolve({ state: 'skipped' as const, matches: [] as Match[] }),
+        : Promise.resolve({ state: 'skipped' as const, matches: [] as Match[] });
+
+    const vlrWork: Promise<SourceResult> = valEnabled
+      ? this.fetchLiveVlrMatches()
+          .then((matches) => ({ state: 'ok' as const, matches }))
+          .catch((err) => {
+            console.warn('VLR Live Scraper error:', err);
+            return { state: 'error' as const, matches: [] as Match[] };
+          })
+      : Promise.resolve({ state: 'skipped' as const, matches: [] as Match[] });
+
+    await Promise.all([
+      trackSource(pandaWork, (res) => {
+        pandaRes = res;
+      }),
+      trackSource(footballWork, (res) => {
+        footballRes = res;
+      }),
+      trackSource(vlrWork, (res) => {
+        vlrRes = res;
+      }),
     ]);
 
-    const pandaMatches = pandaRes.matches;
-    const footballMatches = footballRes.matches;
-    const vlrLiveMatches = vlrRes.matches;
-
-    // Fusionar datos de marcadores de rondas en directo de VLR en los partidos de PandaScore
-    const matchedVlrHrefs = new Set<string>();
-    for (const pm of pandaMatches) {
-      if (pm.game === 'VALORANT') {
-        const vlrMatch = vlrLiveMatches.find((vm) =>
-          areTeamsMatching(pm.teamA.name, pm.teamB.name, vm.teamA.name, vm.teamB.name)
-        );
-
-        if (vlrMatch) {
-          matchedVlrHrefs.add(vlrMatch.id);
-          pm.status = 'LIVE';
-          pm.timeInfo = 'EN DIRECTO';
-          // VLR es la fuente autoritativa del estado en directo: su desglose de
-          // mapas sustituye al de PandaScore aunque ahora no haya un mapa en curso.
-          if (pm.details) {
-            pm.details.roundOrMap = undefined;
-            if (vlrMatch.details?.gamesBreakdown && vlrMatch.details.gamesBreakdown.length > 0) {
-              pm.details.gamesBreakdown = vlrMatch.details.gamesBreakdown;
-            }
-          }
-          // Entre mapas (el anterior terminó y el siguiente no empezó) no se arrastra
-          // el tanteo de rondas del mapa terminado (evita "1-0" junto a "13-8").
-          pm.liveRoundScore = vlrMatch.liveRoundScore;
-          if (typeof vlrMatch.teamA.score === 'number' && typeof vlrMatch.teamB.score === 'number') {
-            pm.teamA.score = Math.max(typeof pm.teamA.score === 'number' ? pm.teamA.score : 0, vlrMatch.teamA.score);
-            pm.teamB.score = Math.max(typeof pm.teamB.score === 'number' ? pm.teamB.score : 0, vlrMatch.teamB.score);
-          }
-          if (pm.details?.gamesBreakdown) {
-            const finishedA = pm.details.gamesBreakdown.filter((g) => g.winnerTeam === 'A').length;
-            const finishedB = pm.details.gamesBreakdown.filter((g) => g.winnerTeam === 'B').length;
-            if (typeof pm.teamA.score === 'number' && pm.teamA.score < finishedA) pm.teamA.score = finishedA;
-            if (typeof pm.teamB.score === 'number' && pm.teamB.score < finishedB) pm.teamB.score = finishedB;
-          }
-        }
-      }
-    }
-
-    // Partidos en directo de VLR que no estuvieran en PandaScore
-    const unmergedVlr = vlrLiveMatches.filter((vm) => !matchedVlrHrefs.has(vm.id));
-
-    if (footballEnabled && footballMatches.length > 0) {
-      combined = [...combined, ...footballMatches];
-    }
-
-    if (esportsEnabled && pandaMatches.length > 0) {
-      combined = [...combined, ...pandaMatches];
-    }
-
-    if (unmergedVlr.length > 0) {
-      combined = [...combined, ...unmergedVlr];
+    if (budgetTimer) {
+      clearTimeout(budgetTimer);
+      budgetTimer = null;
     }
 
     // R6: PandaScore no publica el tanteo de rondas por mapa; se completa desde
-    // Gezzly (datos oficiales de Ubisoft) para que la insignia en directo y los
-    // avisos de "fin de mapa" muestren las rondas ("Chalet: 7-0") y no el
-    // marcador de la serie ("1-0"). Si Gezzly falla, la carga sigue igual.
-    if (combined.some((m) => m.game === 'R6')) {
-      await R6StatsService.enrichR6Matches(combined);
+    // Gezzly. Fútbol: FotMob completa minuto y marcador real en vivo. Se
+    // ejecutan en paralelo; la UI ya está pintada con las fuentes principales.
+    try {
+      const combinedForEnrich = buildCombined();
+      await Promise.allSettled([
+        combinedForEnrich.some((m) => m.game === 'R6')
+          ? R6StatsService.enrichR6Matches(combinedForEnrich)
+          : Promise.resolve(),
+        combinedForEnrich.some((m) => m.game === 'FÚTBOL' && m.status === 'LIVE')
+          ? FootballStatsService.enrichFootballMatches(combinedForEnrich)
+          : Promise.resolve(),
+      ]);
+    } catch (enrichErr) {
+      console.warn('Error enriqueciendo partidos:', enrichErr);
     }
 
-    // Fútbol: el plan gratuito de Football-Data va con retraso y no trae el
-    // minuto de juego; FotMob completa minuto y marcador real de los partidos
-    // en vivo (una sola consulta al día, cacheada). Si falla, no se toca nada.
-    if (combined.some((m) => m.game === 'FÚTBOL' && m.status === 'LIVE')) {
-      await FootballStatsService.enrichFootballMatches(combined);
+    if (__DEV__) {
+      console.log(`[ScoreViewer] Carga completa en ${Date.now() - loadStartedAt} ms`);
     }
-
-    // Para cualquier otro partido en directo de esports con mapas en juego,
-    // asegurar liveRoundScore — pero solo con el tanteo REAL del mapa: antes se
-    // rellenaba con el marcador de la serie cuando la fuente no traía rondas
-    // (R6 y CS2 en directo) y la insignia mostraba "1-0".
-    for (const m of combined) {
-      if (m.status === 'LIVE' && !m.liveRoundScore && m.details?.gamesBreakdown) {
-        const runningMap = m.details.gamesBreakdown.find((g) => g.status === 'running');
-        if (
-          runningMap &&
-          typeof runningMap.scoreA === 'number' &&
-          typeof runningMap.scoreB === 'number'
-        ) {
-          m.liveRoundScore = {
-            scoreA: runningMap.scoreA,
-            scoreB: runningMap.scoreB,
-            mapName: runningMap.mapName,
-            mapNumber: runningMap.position,
-            roundOrTime: `${runningMap.mapName || 'Mapa'}: ${runningMap.scoreA}-${runningMap.scoreB}`,
-          };
-        }
-      }
-    }
-
-    // Filtrar estrictamente cada deporte por si el usuario lo tiene desactivado individualmente
-    if (config.enabledGames) {
-      combined = combined.filter((m) => isGameCategoryEnabled(m.game, config.enabledGames));
-    }
-
-    // Marcar favoritos (Equipos y Torneos)
-    const favTournaments = config.favoriteTournaments || [];
-    const tagged = combined.map((m) => {
-      const isFavTournament = isTournamentFavorite(
-        m.league,
-        m.details?.tournamentStage,
-        favTournaments,
-        m.masterTournamentId
-      );
-      const isFavA = isTeamFavorite(m.teamA.name, m.teamA.shortName, config.favoriteTeams);
-      const isFavB = isTeamFavorite(m.teamB.name, m.teamB.shortName, config.favoriteTeams);
-      const hasFav = isFavTournament || isFavA || isFavB;
-      return {
-        ...m,
-        teamA: { ...m.teamA, isFav: isFavA },
-        teamB: { ...m.teamB, isFav: isFavB },
-        hasFav,
-        isFavTournament,
-      };
-    });
-
-    // Solo resultados recientes: se descartan los partidos finalizados que superen
-    // el margen configurado (48 h). Los partidos sin fecha fiable se conservan.
-    const finishedCutoff = Date.now() - FINISHED_MATCHES_MAX_AGE_HOURS * 60 * 60 * 1000;
-    const recentTagged = tagged.filter((m) => {
-      if (m.status !== 'FINISHED' || !m.startTimeIso) return true;
-      const startMs = new Date(m.startTimeIso).getTime();
-      if (isNaN(startMs)) return true;
-      return startMs >= finishedCutoff;
-    });
-
-    // Ordenación profesional:
-    // - 1. En Directo (LIVE) arriba de todo
-    // - 2. Equipos favoritos destacados
-    // - 3. Próximos partidos ordenados por cercanía (los más próximos primero)
-    // - 4. Partidos finalizados ordenados por los más recientes primero
-    recentTagged.sort((a, b) => {
-      if (a.status === 'LIVE' && b.status !== 'LIVE') return -1;
-      if (b.status === 'LIVE' && a.status !== 'LIVE') return 1;
-
-      if (a.hasFav && !b.hasFav) return -1;
-      if (!a.hasFav && b.hasFav) return 1;
-
-      if (a.status === 'UPCOMING' && b.status === 'FINISHED') return -1;
-      if (a.status === 'FINISHED' && b.status === 'UPCOMING') return 1;
-
-      const timeA = new Date(a.startTimeIso).getTime() || 0;
-      const timeB = new Date(b.startTimeIso).getTime() || 0;
-
-      if (a.status === 'UPCOMING') {
-        return timeA - timeB; // Más cercano primero
-      }
-      if (a.status === 'FINISHED') {
-        return timeB - timeA; // Más reciente primero
-      }
-
-      return 0;
-    });
-
-    // Estado de cada fuente para el indicador de frescura de la cabecera.
-    const sources: MatchSourceStatus[] = [
-      {
-        id: 'vlr',
-        label: 'VLR',
-        state: vlrRes.state,
-        count: vlrLiveMatches.length,
-        reason: vlrRes.state === 'skipped' ? 'disabled' : undefined,
-      },
-      {
-        id: 'pandascore',
-        label: 'PandaScore',
-        state: pandaRes.state,
-        count: pandaMatches.length,
-        reason: pandaRes.state === 'skipped' ? (hasPanda ? 'disabled' : 'no-token') : undefined,
-      },
-      {
-        id: 'football',
-        label: 'Fútbol',
-        state: footballRes.state,
-        count: footballMatches.length,
-        reason: footballRes.state === 'skipped' ? (hasFootball ? 'disabled' : 'no-token') : undefined,
-      },
-    ];
-
-    return { matches: recentTagged, sources };
+    return buildResult();
   },
 
   async fetchPandaScore(
     token: string,
     favoriteTeams?: string[],
     favoriteTournaments?: string[],
-    enabledGames?: Record<string, boolean>
+    enabledGames?: Record<string, boolean>,
+    forceRefresh = false
   ): Promise<Match[]> {
     const cleanToken = token.trim();
     if (!cleanToken) return [];
 
-    const safeFetch = (endpoint: string) => fetchPandaEndpoint(cleanToken, endpoint);
+    const safeFetch = (endpoint: string) => fetchPandaEndpoint(cleanToken, endpoint, forceRefresh);
 
     // Determinar qué juegos están habilitados y mapearlos a slugs de PandaScore
     const activeVideogames: string[] = [];
@@ -3862,7 +4044,13 @@ export const ScoreService = {
 
     // Ejecutar todas las peticiones en paralelo de alta velocidad
     const rawResponses = await Promise.all(endpointsToFetch.map((ep) => safeFetch(ep)));
-    const combinedRaw = rawResponses.flat();
+    // Si absolutamente todas fallaron, es un problema de red, de token o de
+    // rate-limit: se lanza para que la fuente se marque en error y no se
+    // confunda "sin conexión" con "no hay partidos".
+    if (rawResponses.length > 0 && rawResponses.every((r) => r === null)) {
+      throw new Error('PandaScore: todas las peticiones fallaron');
+    }
+    const combinedRaw = rawResponses.flatMap((r) => r ?? []);
 
     // Deduplicar por id
     const seen = new Set<number | string>();
@@ -4063,8 +4251,13 @@ export const ScoreService = {
     if (team.game === 'FÚTBOL') {
       const footballToken = (tokens.footballToken || '').trim();
       if (!footballToken) return [];
-      const all = await this.fetchFootball(footballToken);
-      return filterMatchesByTeam(all, team);
+      try {
+        const all = await this.fetchFootball(footballToken);
+        return filterMatchesByTeam(all, team);
+      } catch (err) {
+        console.warn('Error cargando partidos del equipo (fútbol):', err);
+        return [];
+      }
     }
 
     // Esports: búsqueda dirigida por nombre en PandaScore.
@@ -4080,7 +4273,7 @@ export const ScoreService = {
     // entradas incompletas, canceladas o con ambos equipos TBD.
     const seen = new Set<number | string>();
     const valid: any[] = [];
-    for (const item of raw) {
+    for (const item of raw ?? []) {
       if (!item || !item.id || seen.has(item.id)) continue;
       seen.add(item.id);
       if (!item.opponents || item.opponents.length < 2) continue;
@@ -4144,15 +4337,15 @@ export const ScoreService = {
         ),
       ]);
 
-      const formA = rawA
+      const formA = (rawA ?? [])
         .slice(0, 5)
         .map((r) => toPandaFormEntry(r, teamAId))
         .filter((e): e is TeamFormEntry => Boolean(e));
-      const formB = rawB
+      const formB = (rawB ?? [])
         .slice(0, 5)
         .map((r) => toPandaFormEntry(r, teamBId))
         .filter((e): e is TeamFormEntry => Boolean(e));
-      const h2h = rawA
+      const h2h = (rawA ?? [])
         .filter((r) => (r.opponents || []).some((o: any) => o?.opponent?.id === teamBId))
         .slice(0, 5)
         .map((r) => toPandaH2HEntry(r, teamAId, teamBId))
@@ -4212,6 +4405,11 @@ export const ScoreService = {
     if (!cleanToken) return [];
 
     let data: any = null;
+    // Distingue "la API no respondió" (error) de "respondió sin partidos"
+    // (válido): sin esto, un corte de red se veía como una lista vacía y podía
+    // borrar la caché buena de la app.
+    let primaryFailed = false;
+    let fallbackResponded = false;
     const isWeb = Platform.OS === 'web';
 
     // Rango dinámico de 9 días: desde 3 días atrás (resultados recientes) hasta 6 días adelante (próximos)
@@ -4224,7 +4422,7 @@ export const ScoreService = {
     const matchPath = `/v4/matches?dateFrom=${dateFrom}&dateTo=${dateTo}`;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
 
     // 1. En navegador web, consultar proxy local
     if (isWeb) {
@@ -4259,6 +4457,8 @@ export const ScoreService = {
       }
     }
 
+    if (!data) primaryFailed = true;
+
     let rawMatches = data && Array.isArray(data.matches) ? data.matches : [];
 
     // 3. Fallback inteligente de competición:
@@ -4286,12 +4486,17 @@ export const ScoreService = {
       }
 
       if (laLigaData && Array.isArray(laLigaData.matches)) {
+        fallbackResponded = true;
         // Combinar partidos en vivo, los 15 más recientes finalizados y los 15 próximos
         const live = laLigaData.matches.filter((m: any) => m.status === 'IN_PLAY' || m.status === 'PAUSED');
         const finished = laLigaData.matches.filter((m: any) => m.status === 'FINISHED').slice(-15);
         const upcoming = laLigaData.matches.filter((m: any) => m.status === 'TIMED' || m.status === 'SCHEDULED').slice(0, 15);
         rawMatches = [...live, ...upcoming, ...finished];
       }
+    }
+
+    if (primaryFailed && !fallbackResponded && rawMatches.length === 0) {
+      throw new Error('Football-Data no respondió');
     }
 
     return rawMatches.map(mapFootballDataMatch);
@@ -4411,6 +4616,10 @@ export const ScoreService = {
   },
 
   async fetchLiveVlrMatches(): Promise<Match[]> {
+    if (Date.now() < VLR_COOLDOWN_UNTIL) {
+      throw new Error('VLR: en espera tras un fallo anterior');
+    }
+
     const isWeb = Platform.OS === 'web';
     const baseUrl = isWeb ? '/api/proxy/vlr?url=' : '';
     const vlrMatchesUrl = isWeb
@@ -4419,7 +4628,7 @@ export const ScoreService = {
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
 
       const res = await fetch(vlrMatchesUrl, {
         signal: controller.signal,
@@ -4430,8 +4639,17 @@ export const ScoreService = {
       });
       clearTimeout(timeoutId);
 
-      if (!res.ok) return [];
+      if (!res.ok) {
+        VLR_COOLDOWN_UNTIL = Date.now() + VLR_COOLDOWN_MS;
+        throw new Error(`VLR: HTTP ${res.status}`);
+      }
       const html = await res.text();
+
+      // Cloudflare devuelve 200 con una página de challenge: no es un listado.
+      if (/Just a moment|cf-chl|Attention Required|Checking your browser/i.test(html)) {
+        VLR_COOLDOWN_UNTIL = Date.now() + VLR_COOLDOWN_MS;
+        throw new Error('VLR: bloqueado por Cloudflare');
+      }
 
       // Buscar bloques de partidos marcados como mod-live o LIVE
       const liveItems: { href: string; teams: string[]; league?: string; series?: string }[] = [];
@@ -4471,7 +4689,7 @@ export const ScoreService = {
             : `https://www.vlr.gg${item.href}`;
 
           const dController = new AbortController();
-          const dTimeout = setTimeout(() => dController.abort(), 3500);
+          const dTimeout = setTimeout(() => dController.abort(), 3000);
           const dRes = await fetch(detailUrl, {
             signal: dController.signal,
             headers: {
@@ -4628,8 +4846,10 @@ export const ScoreService = {
       const parsedMatches = (await Promise.all(detailPromises)).filter(Boolean) as Match[];
       return parsedMatches;
     } catch (e) {
-      console.warn('Error fetching VLR live matches:', e);
-      return [];
+      VLR_COOLDOWN_UNTIL = Date.now() + VLR_COOLDOWN_MS;
+      // Se relanza para que la carga principal marque la fuente en error (y no
+      // confunda un fallo de red con "no hay partidos en directo").
+      throw e;
     }
   },
 

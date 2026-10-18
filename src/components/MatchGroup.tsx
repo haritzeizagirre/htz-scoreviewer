@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Star, Globe } from 'lucide-react-native';
+import Star from 'lucide-react-native/icons/star';
+import Globe from 'lucide-react-native/icons/globe';
 import { Match, MatchRegion, SportCategory } from '../services/types';
 import { MatchRow } from './MatchRow';
 import { GameLogo } from './GameLogo';

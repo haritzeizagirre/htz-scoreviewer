@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
@@ -16,29 +17,27 @@ import {
 } from 'react-native';
 import type { ViewStyle, AppStateStatus } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  Trophy,
-  Radio,
-  Watch,
-  Star,
-  Key,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
-  Wifi,
-  SlidersHorizontal,
-  Compass,
-  Gamepad2,
-  X,
-  RotateCcw,
-  Eye,
-  EyeOff,
-  Bell,
-} from 'lucide-react-native';
+import ChevronLeft from 'lucide-react-native/icons/chevron-left';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Radio from 'lucide-react-native/icons/radio';
+import Watch from 'lucide-react-native/icons/watch';
+import Star from 'lucide-react-native/icons/star';
+import Key from 'lucide-react-native/icons/key';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import CheckCircle2 from 'lucide-react-native/icons/circle-check-big';
+import AlertCircle from 'lucide-react-native/icons/circle-alert';
+import Wifi from 'lucide-react-native/icons/wifi';
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
+import Compass from 'lucide-react-native/icons/compass';
+import Gamepad2 from 'lucide-react-native/icons/gamepad-2';
+import X from 'lucide-react-native/icons/x';
+import RotateCcw from 'lucide-react-native/icons/rotate-ccw';
+import Eye from 'lucide-react-native/icons/eye';
+import EyeOff from 'lucide-react-native/icons/eye-off';
+import Bell from 'lucide-react-native/icons/bell';
 import { SubAppProps } from './types';
 import {
   Match,
@@ -120,7 +119,20 @@ const ELITE_FAVORITES_MIGRATION_KEY = 'elite_favorites_seeded_v1';
 
 // Versión visible en la pestaña APIs: permite comprobar que la app instalada
 // incluye los últimos cambios (migraciones de favoritos, resolución de torneos...).
-const APP_VERSION = '2.1.1';
+const APP_VERSION = '2.1.2';
+
+// Caché local de la última lista de partidos: al abrir la app se pinta al
+// instante con los datos de la sesión anterior mientras se piden los frescos
+// (stale-while-revalidate). Así el arranque no depende de la latencia de las APIs.
+const MATCHES_CACHE_KEY = 'matches_cache_v1';
+const MATCHES_CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const MATCHES_CACHE_WRITE_INTERVAL_MS = 30_000;
+
+type CachedMatches = {
+  ts: number;
+  matches: Match[];
+  sources: MatchSourceStatus[];
+};
 
 const SPORT_OPTIONS: { id: 'TODOS' | SportCategory; label: string }[] = [
   { id: 'TODOS', label: 'Todos' },
@@ -180,6 +192,27 @@ function formatRelativeTime(ts: number): string {
   return `hace ${hours} h`;
 }
 
+/**
+ * Texto "hace X" aislado en su propio componente: el tick de 30 s solo
+ * re-renderiza esta etiqueta y no toda la pantalla de partidos.
+ */
+const FreshnessText: React.FC<{ lastUpdatedAt: number; refreshing: boolean }> = ({
+  lastUpdatedAt,
+  refreshing,
+}) => {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((v) => v + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <Text style={styles.freshnessText} numberOfLines={1}>
+      {refreshing ? 'Actualizando…' : formatRelativeTime(lastUpdatedAt)}
+    </Text>
+  );
+};
+
 /** Descripción del estado de una fuente para lectores de pantalla. */
 function describeSource(s: MatchSourceStatus): string {
   if (s.state === 'ok') return `${s.count} partidos`;
@@ -206,6 +239,15 @@ function groupMatchesByLeague(matches: Match[]): { key: string; matches: Match[]
   }
   return order.map((key) => ({ key, matches: groups.get(key)! }));
 }
+
+/** Elemento virtualizado de una página de partidos: sección de favoritos o torneo. */
+type ScoreListItem = {
+  key: string;
+  variant: 'favorites' | 'tournament';
+  matches: Match[];
+};
+
+const scoreItemKey = (item: ScoreListItem) => item.key;
 
 // En web, React Native Web no implementa snapToInterval/disableIntervalMomentum,
 // así que el anclaje de página se hace con scroll-snap CSS. Estas propiedades CSS
@@ -261,6 +303,13 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
   const lastLoadAtRef = useRef(0);
   // Momento en que arrancó la última carga (para el auto-refresco periódico).
   const lastLoadStartRef = useRef(0);
+  // La primera carga se lanza sin debounce; las recargas por cambios sí se agrupan.
+  const hasLoadedOnceRef = useRef(false);
+  // Evita escribir la caché en cada refresco automático (cada 75 s).
+  const cacheSavedAtRef = useRef(0);
+  // Última lista pintada: si un refresco vuelve vacío por fallo de red, se
+  // conserva en pantalla en lugar de dejar la lista en blanco.
+  const matchesRef = useRef<Match[]>([]);
   // Auto-refresco: con directos se refresca más a menudo.
   const hasLiveRef = useRef(false);
   // Auto-refresco: también se sube el ritmo cerca de la hora de inicio de un
@@ -345,14 +394,9 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
   }, []);
 
   // Indicador de frescura: cuándo se actualizó y estado de cada fuente consultada.
+  // El "hace X" se refresca dentro de FreshnessText, sin re-renderizar la lista.
   const [sourceStatus, setSourceStatus] = useState<MatchSourceStatus[]>([]);
   const [lastUpdatedAt, setLastUpdatedAt] = useState(0);
-  // Fuerza un re-render periódico para refrescar el "hace X".
-  const [, setClockTick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setClockTick((v) => v + 1), 30_000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Android: crea los canales por deporte al arrancar (agnóstico del primer aviso).
   useEffect(() => {
@@ -450,8 +494,10 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
   useEffect(() => {
     (async () => {
       try {
-        const storedConfig = await storage.get<Gtr3ConfigState>('watch_config');
-        const alreadyMigrated = await storage.get<boolean>(ELITE_FAVORITES_MIGRATION_KEY);
+        const [storedConfig, alreadyMigrated] = await Promise.all([
+          storage.get<Gtr3ConfigState>('watch_config'),
+          storage.get<boolean>(ELITE_FAVORITES_MIGRATION_KEY),
+        ]);
 
         if (!storedConfig) {
           // Primera instalación: el estado inicial ya incluye los torneos Élite como favoritos.
@@ -513,6 +559,9 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
         // Los campos de token de la pestaña APIs se editan sobre borradores locales.
         setPandaTokenDraft(storedConfig.pandaToken || '');
         setFootballTokenDraft(storedConfig.footballToken || '');
+        // La app ya puede pedir datos; la escritura de normalización no debe
+        // retrasar el arranque.
+        setConfigReady(true);
         await storage.set('watch_config', nextConfig);
       } catch (err) {
         console.warn('Error loading storage:', err);
@@ -522,6 +571,35 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
       }
     })();
   }, []);
+
+  // Pinta la última lista guardada mientras se piden los datos frescos. Si la
+  // red ya respondió antes de leer la caché, no se pisa con datos más viejos.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const cached = await storage.get<CachedMatches>(MATCHES_CACHE_KEY);
+        if (cancelled || !cached || !Array.isArray(cached.matches)) return;
+        if (typeof cached.ts !== 'number' || Date.now() - cached.ts > MATCHES_CACHE_MAX_AGE_MS) {
+          return;
+        }
+        if (lastLoadAtRef.current > 0) return;
+
+        setMatches(cached.matches);
+        setSourceStatus(Array.isArray(cached.sources) ? cached.sources : []);
+        setLastUpdatedAt(cached.ts);
+        setLoading(false);
+        if (__DEV__) {
+          console.log(`[ScoreViewer] Caché pintada (${cached.matches.length} partidos)`);
+        }
+      } catch (err) {
+        console.warn('No se pudo leer la caché de partidos:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [storage]);
 
   // Marca como montada una pestaña la primera vez que se visita. Se hace en el
   // propio manejador (y en la precarga) para no provocar renders en cascada.
@@ -753,61 +831,137 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     [showToast, reconcileNativeReminders, enrichFootballEvents]
   );
 
-  // Fetch matches
-  const loadMatches = useCallback(async (forceRefresh = false, configOverride?: Gtr3ConfigState) => {
-    const cfg = configOverride ?? configRef.current;
-    const requestSeq = ++requestSeqRef.current;
-    lastLoadStartRef.current = Date.now();
-    try {
-      const { matches: data, sources } = await ScoreService.fetchAllMatchesWithStatus({
-        pandaToken: cfg.pandaToken,
-        footballToken: cfg.footballToken,
-        favoriteTeams: cfg.favoriteTeams,
-        favoriteTournaments: cfg.favoriteTournaments,
-        enabledGames: cfg.enabledGames,
-        forceRefresh,
-      });
-      // Si mientras tanto se ha lanzado otra petición (p. ej. con la configuración
-      // ya cargada), se descarta esta respuesta para no pisar datos más frescos.
-      if (requestSeq !== requestSeqRef.current) return;
-      lastLoadAtRef.current = Date.now();
-      setLastUpdatedAt(lastLoadAtRef.current);
-      setSourceStatus(sources);
-      setMatches(data);
+  // Guarda la lista en AsyncStorage para que el próximo arranque pinte al
+  // instante. Se limita la frecuencia: el auto-refresco no necesita escribir cada vez.
+  const saveMatchesCache = useCallback(
+    (data: Match[], sources: MatchSourceStatus[], ts: number) => {
+      const now = Date.now();
+      if (now - cacheSavedAtRef.current < MATCHES_CACHE_WRITE_INTERVAL_MS) return;
+      cacheSavedAtRef.current = now;
+      const payload: CachedMatches = { ts, matches: data, sources };
+      // Se aplaza para no hacer JSON.stringify en mitad de la primera pintura.
+      setTimeout(() => {
+        storage
+          .set(MATCHES_CACHE_KEY, payload)
+          .catch((err) => console.warn('No se pudo guardar la caché de partidos:', err));
+      }, 0);
+    },
+    [storage]
+  );
 
-      // Motor de alertas: eventos (inicio, gol, descanso, final, mapa, serie) y
-      // recordatorios, con la matriz de preferencias por favorito.
-      processMatchNotifications(data);
-    } catch (err) {
-      if (requestSeq !== requestSeqRef.current) return;
-      console.warn('Error loading matches:', err);
-    } finally {
-      if (requestSeq === requestSeqRef.current) {
-        setLoading(false);
-        setRefreshing(false);
+  // Fetch matches
+  const loadMatches = useCallback(
+    async (forceRefresh = false, configOverride?: Gtr3ConfigState) => {
+      const cfg = configOverride ?? configRef.current;
+      const requestSeq = ++requestSeqRef.current;
+      const loadStartedAt = Date.now();
+      lastLoadStartRef.current = loadStartedAt;
+      try {
+        const { matches: data, sources } = await ScoreService.fetchAllMatchesWithStatus(
+          {
+            pandaToken: cfg.pandaToken,
+            footballToken: cfg.footballToken,
+            favoriteTeams: cfg.favoriteTeams,
+            favoriteTournaments: cfg.favoriteTournaments,
+            enabledGames: cfg.enabledGames,
+            forceRefresh,
+          },
+          // Primera pintura: fuentes principales. Los enriquecimientos opcionales
+          // (Gezzly/FotMob) llegan después y actualizan la misma lista.
+          (partial) => {
+            if (requestSeq !== requestSeqRef.current) return;
+            const now = Date.now();
+            // Si el refresco vuelve vacío y alguna fuente falló, se conserva la
+            // lista que ya estaba en pantalla (mejor dato algo viejo que nada).
+            const keepStale =
+              partial.matches.length === 0 &&
+              matchesRef.current.length > 0 &&
+              partial.sources.some((s) => s.state === 'error');
+            setSourceStatus(partial.sources);
+            if (!keepStale) {
+              lastLoadAtRef.current = now;
+              setLastUpdatedAt(now);
+              setMatches(partial.matches);
+            }
+            setLoading(false);
+            setRefreshing(false);
+            if (__DEV__) {
+              console.log(
+                `[ScoreViewer] Lista pintada en ${now - loadStartedAt} ms${
+                  keepStale ? ' (mantengo datos previos)' : ''
+                }`
+              );
+            }
+          }
+        );
+        // Si mientras tanto se ha lanzado otra petición (p. ej. con la configuración
+        // ya cargada), se descarta esta respuesta para no pisar datos más frescos.
+        if (requestSeq !== requestSeqRef.current) return;
+        const now = Date.now();
+        const keepStale =
+          data.length === 0 &&
+          matchesRef.current.length > 0 &&
+          sources.some((s) => s.state === 'error');
+        setSourceStatus(sources);
+        if (!keepStale) {
+          lastLoadAtRef.current = now;
+          setLastUpdatedAt(now);
+          setMatches(data);
+          // No se guarda una lista vacía si todas las fuentes fallaron: así un
+          // corte de red no borra la caché buena de la sesión anterior.
+          if (data.length > 0 || sources.some((s) => s.state === 'ok')) {
+            saveMatchesCache(data, sources, now);
+          }
+        }
+        if (__DEV__) {
+          console.log(
+            `[ScoreViewer] Datos completos en ${now - loadStartedAt} ms${
+              keepStale ? ' (mantengo datos previos)' : ''
+            }`
+          );
+        }
+
+        // Motor de alertas: eventos (inicio, gol, descanso, final, mapa, serie) y
+        // recordatorios, con la matriz de preferencias por favorito.
+        processMatchNotifications(data);
+      } catch (err) {
+        if (requestSeq !== requestSeqRef.current) return;
+        console.warn('Error loading matches:', err);
+      } finally {
+        if (requestSeq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    }
-  }, [processMatchNotifications]);
+    },
+    [processMatchNotifications, saveMatchesCache]
+  );
 
   // Clave estable de lo que sí afecta a los partidos (favoritos y juegos activos).
   // Los tokens quedan fuera a propósito: se aplican al guardar y no al teclear.
-  const matchesConfigKey = JSON.stringify({
-    teams: watchConfig.favoriteTeams,
-    tournaments: watchConfig.favoriteTournaments,
-    enabledGames: watchConfig.enabledGames,
-  });
+  const matchesConfigKey = React.useMemo(
+    () =>
+      JSON.stringify({
+        teams: watchConfig.favoriteTeams,
+        tournaments: watchConfig.favoriteTournaments,
+        enabledGames: watchConfig.enabledGames,
+      }),
+    [watchConfig.favoriteTeams, watchConfig.favoriteTournaments, watchConfig.enabledGames]
+  );
 
-  // Primera carga y recargas por cambios de favoritos/juegos. Las ráfagas de
-  // cambios (varios toggles seguidos) se agrupan con un pequeño debounce para no
-  // lanzar una descarga completa por cada uno.
+  // Primera carga y recargas por cambios de favoritos/juegos. La primera es
+  // inmediata; las ráfagas de cambios (varios toggles seguidos) se agrupan con
+  // un pequeño debounce para no lanzar una descarga completa por cada uno.
   const reloadDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!configReady) return;
     if (reloadDebounceRef.current) clearTimeout(reloadDebounceRef.current);
+    const delay = hasLoadedOnceRef.current ? 600 : 0;
     reloadDebounceRef.current = setTimeout(() => {
       reloadDebounceRef.current = null;
+      hasLoadedOnceRef.current = true;
       loadMatches();
-    }, 600);
+    }, delay);
     return () => {
       if (reloadDebounceRef.current) clearTimeout(reloadDebounceRef.current);
     };
@@ -829,6 +983,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
 
   // Mantiene el flag de "hay directos" para que el auto-refresco elija el ritmo.
   useEffect(() => {
+    matchesRef.current = matches;
     hasLiveRef.current = matches.some((m) => m.status === 'LIVE');
     // Cerca de la hora de inicio (5 min antes/después) también se refresca rápido:
     // es la franja en la que interesa detectar el kickoff con puntualidad.
@@ -861,21 +1016,37 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
 
   // Fase 2: con el push conectado, sube la configuración al servidor (tokens,
   // favoritos y matriz de eventos) con un pequeño debounce ante cambios.
-  const pushSyncKey = JSON.stringify({
-    push: watchConfig.notifications?.push ?? null,
-    enabled: watchConfig.notifications?.enabled ?? false,
-    events: watchConfig.notifications?.events ?? null,
-    teams: watchConfig.notifications?.teams ?? null,
-    tournaments: watchConfig.notifications?.tournaments ?? null,
-    reminderMinutes: watchConfig.notifications?.reminderMinutes ?? null,
-    pandaToken: watchConfig.pandaToken,
-    footballToken: watchConfig.footballToken,
-    favoriteTeams: watchConfig.favoriteTeams,
-    favoriteTournaments: watchConfig.favoriteTournaments,
-    // Los juegos activos filtran también en el servidor: sin esto llegaban
-    // avisos de juegos desactivados (p. ej. CS2).
-    enabledGames: watchConfig.enabledGames,
-  });
+  const pushSyncKey = React.useMemo(
+    () =>
+      JSON.stringify({
+        push: watchConfig.notifications?.push ?? null,
+        enabled: watchConfig.notifications?.enabled ?? false,
+        events: watchConfig.notifications?.events ?? null,
+        teams: watchConfig.notifications?.teams ?? null,
+        tournaments: watchConfig.notifications?.tournaments ?? null,
+        reminderMinutes: watchConfig.notifications?.reminderMinutes ?? null,
+        pandaToken: watchConfig.pandaToken,
+        footballToken: watchConfig.footballToken,
+        favoriteTeams: watchConfig.favoriteTeams,
+        favoriteTournaments: watchConfig.favoriteTournaments,
+        // Los juegos activos filtran también en el servidor: sin esto llegaban
+        // avisos de juegos desactivados (p. ej. CS2).
+        enabledGames: watchConfig.enabledGames,
+      }),
+    [
+      watchConfig.notifications?.push,
+      watchConfig.notifications?.enabled,
+      watchConfig.notifications?.events,
+      watchConfig.notifications?.teams,
+      watchConfig.notifications?.tournaments,
+      watchConfig.notifications?.reminderMinutes,
+      watchConfig.pandaToken,
+      watchConfig.footballToken,
+      watchConfig.favoriteTeams,
+      watchConfig.favoriteTournaments,
+      watchConfig.enabledGames,
+    ]
+  );
   useEffect(() => {
     if (!configReady) return;
     const push = configRef.current.notifications?.push;
@@ -1033,6 +1204,22 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     };
     setSelectedTournament(dynTournament);
   }, []);
+
+  // Render de una sección de la lista virtualizada. Memoizado para que FlatList
+  // no reciba una función nueva en cada render del contenedor.
+  const renderScoreItem = useCallback(
+    ({ item }: { item: ScoreListItem }) => (
+      <MemoMatchGroup
+        matches={item.matches}
+        variant={item.variant}
+        onSelectMatch={handleSelectMatch}
+        onSelectTournament={
+          item.variant === 'tournament' ? handleOpenTournamentByLeague : undefined
+        }
+      />
+    ),
+    [handleSelectMatch, handleOpenTournamentByLeague]
+  );
 
   const handleToggleGame = useCallback(async (gameKey: string) => {
     const base = configRef.current;
@@ -1221,6 +1408,28 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     return result;
   }, [matchesByStatus]);
 
+  // Datos de la FlatList de cada página: una entrada por sección (favoritos o
+  // torneo). Virtualizar por sección evita montar cientos de filas de golpe.
+  const listItemsByStatus = React.useMemo<Record<MatchStatus, ScoreListItem[]>>(() => {
+    const result = {} as Record<MatchStatus, ScoreListItem[]>;
+    (Object.keys(sectionsByStatus) as MatchStatus[]).forEach((st) => {
+      const section = sectionsByStatus[st];
+      const items: ScoreListItem[] = [];
+      if (section.favorite.length > 0) {
+        items.push({
+          key: '__favorite_teams__',
+          variant: 'favorites',
+          matches: section.favorite,
+        });
+      }
+      for (const group of section.groups) {
+        items.push({ key: group.key, variant: 'tournament', matches: group.matches });
+      }
+      result[st] = items;
+    });
+    return result;
+  }, [sectionsByStatus]);
+
   // Páginas disponibles ordenadas de pasado a futuro: Finalizados | En Directo | Próximos.
   // La página de En Directo solo existe cuando hay algún partido jugándose ahora mismo.
   const statusPages = React.useMemo<MatchStatus[]>(() => {
@@ -1396,9 +1605,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                   los nombres quedan en el accessibilityLabel) */}
               {lastUpdatedAt > 0 && (
                 <View style={styles.freshnessInline}>
-                  <Text style={styles.freshnessText} numberOfLines={1}>
-                    {refreshing ? 'Actualizando…' : formatRelativeTime(lastUpdatedAt)}
-                  </Text>
+                  <FreshnessText lastUpdatedAt={lastUpdatedAt} refreshing={refreshing} />
                   <View style={styles.sourceStatusList}>
                     {sourceStatus.map((s) => (
                       <View
@@ -1586,9 +1793,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
               >
                 {statusPages.map((st) => {
                   const pageMatches = matchesByStatus[st];
-                  // Los partidos de equipos favoritos se muestran en una sección fija
-                  // arriba del todo y no se repiten dentro de sus torneos.
-                  const pageSections = sectionsByStatus[st];
                   return (
                     <View
                       key={st}
@@ -1599,9 +1803,17 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                         Platform.OS === 'web' && WEB_PAGE_SNAP_STYLE,
                       ]}
                     >
-                      <ScrollView
+                      <FlatList
                         style={styles.scoresList}
                         contentContainerStyle={styles.scoresListContent}
+                        data={listItemsByStatus[st]}
+                        keyExtractor={scoreItemKey}
+                        renderItem={renderScoreItem}
+                        initialNumToRender={6}
+                        maxToRenderPerBatch={6}
+                        updateCellsBatchingPeriod={50}
+                        windowSize={7}
+                        nestedScrollEnabled
                         refreshControl={
                           <RefreshControl
                             refreshing={refreshing}
@@ -1609,84 +1821,66 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                             tintColor={htzTokens.colors.primary}
                           />
                         }
-                      >
-                        {pageMatches.length > 0 ? (
-                          <>
-                            {/* Tira semanal (solo en Próximos y si hay más de un día).
-                                Estilo ligero: texto + subrayado del día activo. */}
-                            {st === 'UPCOMING' && upcomingDays.length >= 2 && (
-                              <View style={styles.weekStripWrap}>
-                                <ScrollView
-                                  horizontal
-                                  showsHorizontalScrollIndicator={false}
-                                  contentContainerStyle={styles.weekStrip}
+                        ListHeaderComponent={
+                          pageMatches.length > 0 &&
+                          st === 'UPCOMING' &&
+                          upcomingDays.length >= 2 ? (
+                            <View style={styles.weekStripWrap}>
+                              <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.weekStrip}
+                              >
+                                <TouchableOpacity
+                                  style={styles.weekDayBtn}
+                                  onPress={() => setWeekDayFilter(null)}
+                                  activeOpacity={0.7}
+                                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Ver todos los próximos partidos"
                                 >
-                                  <TouchableOpacity
-                                    style={styles.weekDayBtn}
-                                    onPress={() => setWeekDayFilter(null)}
-                                    activeOpacity={0.7}
-                                    hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Ver todos los próximos partidos"
+                                  <Text
+                                    style={[
+                                      styles.weekDayText,
+                                      !effectiveWeekDayFilter && styles.weekDayTextActive,
+                                    ]}
                                   >
-                                    <Text
-                                      style={[
-                                        styles.weekDayText,
-                                        !effectiveWeekDayFilter && styles.weekDayTextActive,
-                                      ]}
+                                    Todos
+                                  </Text>
+                                  {!effectiveWeekDayFilter ? (
+                                    <View style={styles.weekDayUnderline} />
+                                  ) : null}
+                                </TouchableOpacity>
+                                {upcomingDays.map((d) => {
+                                  const selected = effectiveWeekDayFilter === d.key;
+                                  return (
+                                    <TouchableOpacity
+                                      key={d.key}
+                                      style={styles.weekDayBtn}
+                                      onPress={() => setWeekDayFilter(d.key)}
+                                      activeOpacity={0.7}
+                                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                                      accessibilityRole="button"
+                                      accessibilityLabel={`${dayChipLabel(d.date)}: ${d.count} partidos`}
                                     >
-                                      Todos
-                                    </Text>
-                                    {!effectiveWeekDayFilter ? (
-                                      <View style={styles.weekDayUnderline} />
-                                    ) : null}
-                                  </TouchableOpacity>
-                                  {upcomingDays.map((d) => {
-                                    const selected = effectiveWeekDayFilter === d.key;
-                                    return (
-                                      <TouchableOpacity
-                                        key={d.key}
-                                        style={styles.weekDayBtn}
-                                        onPress={() => setWeekDayFilter(d.key)}
-                                        activeOpacity={0.7}
-                                        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`${dayChipLabel(d.date)}: ${d.count} partidos`}
+                                      <Text
+                                        style={[
+                                          styles.weekDayText,
+                                          selected && styles.weekDayTextActive,
+                                        ]}
                                       >
-                                        <Text
-                                          style={[
-                                            styles.weekDayText,
-                                            selected && styles.weekDayTextActive,
-                                          ]}
-                                        >
-                                          {dayChipLabel(d.date)}
-                                          <Text style={styles.weekDayCount}> {d.count}</Text>
-                                        </Text>
-                                        {selected ? <View style={styles.weekDayUnderline} /> : null}
-                                      </TouchableOpacity>
-                                    );
-                                  })}
-                                </ScrollView>
-                              </View>
-                            )}
-                            {pageSections.favorite.length > 0 && (
-                              <MemoMatchGroup
-                                key="__favorite_teams__"
-                                matches={pageSections.favorite}
-                                variant="favorites"
-                                onSelectMatch={handleSelectMatch}
-                              />
-                            )}
-                            {pageSections.groups.map((group) => (
-                              <MemoMatchGroup
-                                key={group.key}
-                                matches={group.matches}
-                                onSelectMatch={handleSelectMatch}
-                                onSelectTournament={handleOpenTournamentByLeague}
-                              />
-                            ))}
-                          </>
-                        ) : (
+                                        {dayChipLabel(d.date)}
+                                        <Text style={styles.weekDayCount}> {d.count}</Text>
+                                      </Text>
+                                      {selected ? <View style={styles.weekDayUnderline} /> : null}
+                                    </TouchableOpacity>
+                                  );
+                                })}
+                              </ScrollView>
+                            </View>
+                          ) : null
+                        }
+                        ListEmptyComponent={
                           <View style={styles.emptyContainer}>
                             <Trophy size={42} color={htzTokens.colors.outline} />
                             <Text style={styles.emptyTitle}>{STATUS_EMPTY_TITLES[st]}</Text>
@@ -1738,8 +1932,8 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                               </HtzButton>
                             </View>
                           </View>
-                        )}
-                      </ScrollView>
+                        }
+                      />
                     </View>
                   );
                 })}

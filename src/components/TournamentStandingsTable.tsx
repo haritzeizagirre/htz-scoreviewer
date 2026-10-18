@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity } from 'rea
 import { StandingGroup, StandingRow, SportCategory } from '../services/types';
 import { HtzCard, HtzChip } from './htz';
 import { htzTokens } from './htz/tokens';
-import { Trophy, Shield } from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Shield from 'lucide-react-native/icons/shield';
 import { MarqueeText } from './MarqueeText';
 
 interface TournamentStandingsTableProps {

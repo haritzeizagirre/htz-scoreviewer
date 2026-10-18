@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   LayoutChangeEvent,
   Platform,
-  ScrollView,
   StyleProp,
   StyleSheet,
   Text,
@@ -34,109 +33,137 @@ const USE_NATIVE_DRIVER = Platform.OS !== 'web';
  * Texto de una sola línea que se desplaza (ida y vuelta) únicamente cuando no
  * cabe en el ancho disponible. Si cabe, se muestra estático en su sitio.
  *
- * Se apoya en un ScrollView horizontal deshabilitado (y sin recepción de toques)
- * para recortar el texto, pero el ancho real del texto se mide en su propia vista
- * contenedora: el tamaño de contenido del ScrollView queda contaminado por el
- * `minWidth: '100%'` del contenedor (en Android puede reportar el ancho
- * disponible en lugar del ancho del texto) y provocaba desplazamientos falsos.
- *
- * Para que mida bien, el contenedor debe tener un ancho acotado por el padre
- * (por ejemplo `containerStyle={{ flex: 1, minWidth: 0 }}` dentro de una fila).
+ * Rendimiento (esto se instancia varias veces por cada fila de partido):
+ *  - No usa un ScrollView por texto: recorta con un View (overflow hidden), que
+ *    es mucho más barato de montar y medir en Android.
+ *  - Las medidas viven en refs y solo se provoca un render cuando el resultado
+ *    cambia (antes cada onLayout hacía setState, incluso sin cambio real).
+ *  - Está memoizado: si el texto y los estilos no cambian, no se vuelve a pintar.
  */
-export const MarqueeText: React.FC<MarqueeTextProps> = ({
-  text,
-  textStyle,
-  containerStyle,
-  delayMs = 1200,
-  gapMs = 800,
-  speed = 35,
-  align = 'left',
-}) => {
-  const [viewportWidth, setViewportWidth] = useState(0);
-  const [contentWidth, setContentWidth] = useState(0);
-  // Animated.Value estable durante toda la vida del componente.
-  const [translateX] = useState(() => new Animated.Value(0));
+export const MarqueeText: React.FC<MarqueeTextProps> = React.memo(
+  ({
+    text,
+    textStyle,
+    containerStyle,
+    delayMs = 1200,
+    gapMs = 800,
+    speed = 35,
+    align = 'left',
+  }) => {
+    const viewportWidthRef = useRef(0);
+    const contentWidthRef = useRef(0);
+    // Solo guardamos en estado el resultado (distancia y si hay desbordamiento),
+    // no cada medida intermedia: evita renders en cascada por cada onLayout.
+    const [scroll, setScroll] = useState<{ distance: number; shouldScroll: boolean }>({
+      distance: 0,
+      shouldScroll: false,
+    });
+    // Animated.Value estable durante toda la vida del componente.
+    const [translateX] = useState(() => new Animated.Value(0));
 
-  const distance = Math.max(0, contentWidth - viewportWidth);
-  const shouldScroll = viewportWidth > 0 && contentWidth > viewportWidth + 1;
+    const updateMeasurements = useCallback(() => {
+      const viewportWidth = viewportWidthRef.current;
+      const contentWidth = contentWidthRef.current;
+      const distance = Math.max(0, contentWidth - viewportWidth);
+      const shouldScroll = viewportWidth > 0 && contentWidth > viewportWidth + 1;
+      setScroll((prev) =>
+        prev.distance === distance && prev.shouldScroll === shouldScroll
+          ? prev
+          : { distance, shouldScroll }
+      );
+    }, []);
 
-  useEffect(() => {
-    translateX.stopAnimation();
-    translateX.setValue(0);
-    if (!shouldScroll) return;
+    useEffect(() => {
+      translateX.stopAnimation();
+      translateX.setValue(0);
+      if (!scroll.shouldScroll) return;
 
-    const duration = Math.max(2000, (distance / speed) * 1000);
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.delay(delayMs),
-        Animated.timing(translateX, {
-          toValue: -distance,
-          duration,
-          easing: Easing.linear,
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.delay(gapMs),
-        Animated.timing(translateX, {
-          toValue: 0,
-          duration,
-          easing: Easing.linear,
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.delay(gapMs),
-      ])
+      const duration = Math.max(2000, (scroll.distance / speed) * 1000);
+      const animation = Animated.loop(
+        Animated.sequence([
+          Animated.delay(delayMs),
+          Animated.timing(translateX, {
+            toValue: -scroll.distance,
+            duration,
+            easing: Easing.linear,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.delay(gapMs),
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration,
+            easing: Easing.linear,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.delay(gapMs),
+        ])
+      );
+      animation.start();
+      return () => animation.stop();
+    }, [scroll.shouldScroll, scroll.distance, delayMs, gapMs, speed, text, translateX]);
+
+    const handleViewportLayout = useCallback(
+      (e: LayoutChangeEvent) => {
+        viewportWidthRef.current = e.nativeEvent.layout.width;
+        updateMeasurements();
+      },
+      [updateMeasurements]
     );
-    animation.start();
-    return () => animation.stop();
-  }, [shouldScroll, distance, delayMs, gapMs, speed, text, translateX]);
 
-  return (
-    <View
-      style={[styles.container, containerStyle]}
-      onLayout={(e: LayoutChangeEvent) => setViewportWidth(e.nativeEvent.layout.width)}
-    >
-      <ScrollView
-        horizontal
-        scrollEnabled={false}
-        showsHorizontalScrollIndicator={false}
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          align === 'center' && styles.scrollContentCenter,
-          align === 'right' && styles.scrollContentRight,
-        ]}
-      >
-        <Animated.View
-          style={{ transform: [{ translateX }] }}
-          onLayout={(e: LayoutChangeEvent) => setContentWidth(e.nativeEvent.layout.width)}
+    const handleContentLayout = useCallback(
+      (e: LayoutChangeEvent) => {
+        contentWidthRef.current = e.nativeEvent.layout.width;
+        updateMeasurements();
+      },
+      [updateMeasurements]
+    );
+
+    return (
+      <View style={[styles.container, containerStyle]} onLayout={handleViewportLayout}>
+        <View
+          style={[
+            styles.clip,
+            align === 'center' && styles.clipCenter,
+            align === 'right' && styles.clipRight,
+            styles.noPointerEvents,
+          ]}
         >
-          <Text style={textStyle} numberOfLines={1}>
-            {text}
-          </Text>
-        </Animated.View>
-      </ScrollView>
-    </View>
-  );
-};
+          <Animated.View
+            style={[styles.content, { transform: [{ translateX }] }]}
+            onLayout={handleContentLayout}
+          >
+            <Text style={textStyle} numberOfLines={1}>
+              {text}
+            </Text>
+          </Animated.View>
+        </View>
+      </View>
+    );
+  }
+);
+
+MarqueeText.displayName = 'MarqueeText';
 
 const styles = StyleSheet.create({
   container: {
     overflow: 'hidden',
   },
-  scroll: {
-    flexGrow: 0,
+  clip: {
     width: '100%',
-    // Deja pasar los toques al contenedor pulsable que envuelva al texto.
-    pointerEvents: 'none',
-  },
-  scrollContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    minWidth: '100%',
+    overflow: 'hidden',
   },
-  scrollContentCenter: {
+  clipCenter: {
     justifyContent: 'center',
   },
-  scrollContentRight: {
+  clipRight: {
     justifyContent: 'flex-end',
+  },
+  content: {
+    flexShrink: 0,
+  },
+  noPointerEvents: {
+    pointerEvents: 'none',
   },
 });

@@ -6,7 +6,12 @@ import {
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { Plus, Trash2, Star, Trophy, Shield, Check } from 'lucide-react-native';
+import Plus from 'lucide-react-native/icons/plus';
+import Trash2 from 'lucide-react-native/icons/trash';
+import Star from 'lucide-react-native/icons/star';
+import Trophy from 'lucide-react-native/icons/trophy';
+import Shield from 'lucide-react-native/icons/shield';
+import Check from 'lucide-react-native/icons/check';
 import {
   HtzCard,
   HtzButton,

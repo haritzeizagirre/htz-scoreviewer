@@ -16,7 +16,12 @@ import {
 import { HtzCard, HtzChip, HtzButton } from './htz';
 import { htzTokens } from './htz/tokens';
 import { MarqueeText } from './MarqueeText';
-import { Trophy, LayoutGrid, ListFilter, Shield, ChevronRight, Flame } from 'lucide-react-native';
+import Trophy from 'lucide-react-native/icons/trophy';
+import LayoutGrid from 'lucide-react-native/icons/layout-grid';
+import ListFilter from 'lucide-react-native/icons/list-filter';
+import Shield from 'lucide-react-native/icons/shield';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import Flame from 'lucide-react-native/icons/flame';
 
 interface TournamentBracketViewProps {
   bracket?: TournamentBracket;
