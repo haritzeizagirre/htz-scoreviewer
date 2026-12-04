@@ -37,13 +37,13 @@ export const TournamentStandingsTable: React.FC<TournamentStandingsTableProps> =
 
   // Leyenda contextual: solo se muestran las zonas presentes en la tabla activa
   const zoneLegend = [
-    { key: 'champions', color: '#10B981', label: isEsport ? 'Playoff' : 'Champions League' },
-    { key: 'playoff_upper', color: '#10B981', label: 'Playoff / Cuadro Ganadores' },
-    { key: 'europa', color: '#3B82F6', label: 'Europa League' },
-    { key: 'conference', color: '#F59E0B', label: 'Conference League' },
-    { key: 'playoff_lower', color: '#F59E0B', label: 'Cuadro Perdedores' },
-    { key: 'relegation', color: '#EF4444', label: 'Descenso' },
-    { key: 'eliminated', color: '#EF4444', label: 'Eliminado' },
+    { key: 'champions', color: htzTokens.colors.zoneChampions, label: isEsport ? 'Playoff' : 'Champions League' },
+    { key: 'playoff_upper', color: htzTokens.colors.zoneChampions, label: 'Playoff / Cuadro Ganadores' },
+    { key: 'europa', color: htzTokens.colors.zoneEuropa, label: 'Europa League' },
+    { key: 'conference', color: htzTokens.colors.zoneConference, label: 'Conference League' },
+    { key: 'playoff_lower', color: htzTokens.colors.zoneConference, label: 'Cuadro Perdedores' },
+    { key: 'relegation', color: htzTokens.colors.zoneRelegation, label: 'Descenso' },
+    { key: 'eliminated', color: htzTokens.colors.zoneRelegation, label: 'Eliminado' },
   ];
   const presentZones = new Set(
     activeGroup.table.map((r) => r.zone).filter((z): z is NonNullable<typeof z> => Boolean(z))
@@ -74,7 +74,12 @@ export const TournamentStandingsTable: React.FC<TournamentStandingsTableProps> =
 
       {/* Tabla con scroll horizontal interno para garantizar que todas las columnas sean legibles */}
       <HtzCard style={styles.tableCard}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={true} bounces={false}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={true}
+          bounces={false}
+          contentContainerStyle={styles.tableScrollContent}
+        >
           <View style={styles.tableInner}>
             {/* Header de la Tabla */}
             <View style={styles.tableHeaderRow}>
@@ -116,13 +121,13 @@ export const TournamentStandingsTable: React.FC<TournamentStandingsTableProps> =
               // Color de la barra de zona
               let zoneColor = 'transparent';
               if (row.zone === 'champions' || row.zone === 'playoff_upper') {
-                zoneColor = '#10B981'; // Verde Champions / Upper
+                zoneColor = htzTokens.colors.zoneChampions; // Verde Champions / Upper
               } else if (row.zone === 'europa') {
-                zoneColor = '#3B82F6'; // Azul Europa League
+                zoneColor = htzTokens.colors.zoneEuropa; // Azul Europa League
               } else if (row.zone === 'conference' || row.zone === 'playoff_lower') {
-                zoneColor = '#F59E0B'; // Ámbar Conference / Lower
+                zoneColor = htzTokens.colors.zoneConference; // Ámbar Conference / Lower
               } else if (row.zone === 'relegation' || row.zone === 'eliminated') {
-                zoneColor = '#EF4444'; // Rojo Descenso / Eliminado
+                zoneColor = htzTokens.colors.zoneRelegation; // Rojo Descenso / Eliminado
               }
 
               const diff =
@@ -259,8 +264,13 @@ const styles = StyleSheet.create({
     borderColor: htzTokens.colors.outline,
     backgroundColor: htzTokens.colors.surface,
   },
+  tableScrollContent: {
+    flexGrow: 1,
+  },
   tableInner: {
     minWidth: 480,
+    flexGrow: 1,
+    width: '100%',
   },
   tableHeaderRow: {
     flexDirection: 'row',
@@ -313,10 +323,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   cellTeam: {
-    width: 170,
+    flex: 1,
+    minWidth: 160,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: 8,
+    paddingRight: 12,
   },
   teamLogoWrapper: {
     width: 22,
@@ -353,10 +364,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   statTextPositive: {
-    color: '#10B981',
+    color: htzTokens.colors.zoneChampions,
   },
   statTextNegative: {
-    color: '#EF4444',
+    color: htzTokens.colors.zoneRelegation,
   },
   cellPts: {
     width: 44,
@@ -383,16 +394,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   formPillWin: {
-    backgroundColor: '#10B981',
+    backgroundColor: htzTokens.colors.zoneChampions,
   },
   formPillDraw: {
-    backgroundColor: '#6B7280',
+    backgroundColor: htzTokens.colors.draw,
   },
   formPillLoss: {
-    backgroundColor: '#EF4444',
+    backgroundColor: htzTokens.colors.zoneRelegation,
   },
   formPillText: {
-    color: '#FFFFFF',
+    color: htzTokens.colors.onPrimary,
     fontSize: 8,
     fontWeight: '900',
   },

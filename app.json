@@ -3,7 +3,7 @@
     "name": "Score Viewer Pro",
     "slug": "score-viewer",
     "version": "2.0.18",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "scoreviewer",
     "userInterfaceStyle": "dark",
@@ -20,7 +20,7 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": true
     },
     "web": {
       "favicon": "./assets/icon.png"

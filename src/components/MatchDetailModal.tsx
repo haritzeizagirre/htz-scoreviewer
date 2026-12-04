@@ -5,9 +5,11 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   Image,
   Linking,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Trophy from 'lucide-react-native/icons/trophy';
@@ -25,10 +27,11 @@ import BarChart3 from 'lucide-react-native/icons/chart-column';
 import Info from 'lucide-react-native/icons/info';
 import Activity from 'lucide-react-native/icons/activity';
 import Users from 'lucide-react-native/icons/users';
-import { Match, SportCategory } from '../services/types';
+import { Match, PlayerInfo, SportCategory, TeamCatalogItem } from '../services/types';
 import { formatMatchSchedule } from '../services/dateUtils';
 import { getCurrentMapNumber, isLiveRoundScoreFinished } from '../services/matchScoreUtils';
-import { getDefaultStreams } from '../services/scoreService';
+import { ScoreService, getDefaultStreams, resolveTeamFromMatch } from '../services/scoreService';
+import { extractMatchPlayers } from '../services/teamProfileUtils';
 import { VlrScoreboardView } from './VlrScoreboardView';
 import { R6ScoreboardView } from './R6ScoreboardView';
 import { LolPicksBansView } from './LolPicksBansView';
@@ -40,6 +43,7 @@ import {
 } from './football';
 import { MatchPreviewSection } from './MatchPreviewSection';
 import { MarqueeText } from './MarqueeText';
+import { TeamDetailView } from './TeamDetailView';
 import {
   HtzCard,
   HtzBadge,
@@ -54,6 +58,9 @@ interface MatchDetailModalProps {
   onClose: () => void;
   pandaToken?: string;
   footballToken?: string;
+  favoriteTeams?: string[];
+  onToggleTeam?: (team: TeamCatalogItem | string) => void;
+  feedMatches?: Match[];
   onSelectTournament?: (
     leagueName: string,
     game?: SportCategory,
@@ -78,13 +85,33 @@ function defaultTabForGame(game?: SportCategory): string {
 }
 
 export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
-  match,
+  match: rootMatch,
   visible,
   onClose,
   pandaToken,
   footballToken,
+  favoriteTeams,
+  onToggleTeam,
+  feedMatches = [],
   onSelectTournament,
 }) => {
+  // Subnavegación dentro del modal (ficha de equipo y salto a otro partido del equipo)
+  // vinculada al `rootMatch.id` para resetearla automáticamente al abrir otro partido.
+  const [subNav, setSubNav] = useState<{
+    rootMatchId?: string;
+    viewedMatch: Match | null;
+    teamCtx: { team: TeamCatalogItem; initialPlayers: PlayerInfo[] } | null;
+  }>({
+    rootMatchId: rootMatch?.id,
+    viewedMatch: null,
+    teamCtx: null,
+  });
+
+  const sameRoot = subNav.rootMatchId === rootMatch?.id;
+  const viewedMatch = sameRoot ? subNav.viewedMatch : null;
+  const selectedTeamCtx = sameRoot ? subNav.teamCtx : null;
+  const match = viewedMatch ?? rootMatch;
+
   // Pestaña activa: al cambiar de partido se reinicia a la de por defecto
   // (Resumen en fútbol, Stats si el juego tiene estadísticas, si no mapas) sin
   // depender de un efecto. El modal no se desmonta entre partidos, así que la
@@ -182,29 +209,120 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
   // Puntos BO (Best Of) para mostrar mapa a mapa el progreso
   const bestOf = match.details?.bestOf || (match.game === 'FÚTBOL' ? undefined : 3);
 
+  const isTeamAFav = favoriteTeams
+    ? ScoreService.isTeamFavorite(
+        match.teamA.name,
+        match.teamA.shortName,
+        favoriteTeams,
+        match.teamA.id != null ? String(match.teamA.id) : undefined
+      )
+    : Boolean(match.teamA.isFav);
+
+  const isTeamBFav = favoriteTeams
+    ? ScoreService.isTeamFavorite(
+        match.teamB.name,
+        match.teamB.shortName,
+        favoriteTeams,
+        match.teamB.id != null ? String(match.teamB.id) : undefined
+      )
+    : Boolean(match.teamB.isFav);
+
+  const handleOpenTeamSide = (side: 'A' | 'B') => {
+    setSubNav({
+      rootMatchId: rootMatch?.id,
+      viewedMatch,
+      teamCtx: {
+        team: resolveTeamFromMatch(match, side),
+        initialPlayers: extractMatchPlayers(match, side, footballDetail.detail),
+      },
+    });
+  };
+
+  const handleRequestBack = () => {
+    if (selectedTeamCtx) {
+      setSubNav({
+        rootMatchId: rootMatch?.id,
+        viewedMatch,
+        teamCtx: null,
+      });
+      return;
+    }
+    if (viewedMatch) {
+      setSubNav({
+        rootMatchId: rootMatch?.id,
+        viewedMatch: null,
+        teamCtx: null,
+      });
+      return;
+    }
+    onClose();
+  };
+
+  const selectedTeamIsFav = selectedTeamCtx
+    ? ScoreService.isTeamFavorite(
+        selectedTeamCtx.team.name,
+        selectedTeamCtx.team.shortName,
+        favoriteTeams || [],
+        selectedTeamCtx.team.id
+      )
+    : false;
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
       transparent={false}
       presentationStyle="fullScreen"
-      onRequestClose={onClose}
+      onRequestClose={handleRequestBack}
     >
+      {selectedTeamCtx ? (
+        <View style={styles.fullScreenPage}>
+          <TeamDetailView
+            team={selectedTeamCtx.team}
+            backLabel="Partido"
+            topInset={insets.top}
+            onBack={() =>
+              setSubNav({
+                rootMatchId: rootMatch?.id,
+                viewedMatch,
+                teamCtx: null,
+              })
+            }
+            isFavorite={selectedTeamIsFav}
+            onToggleFavorite={(teamItem) => onToggleTeam?.(teamItem)}
+            pandaToken={pandaToken}
+            footballToken={footballToken}
+            seedMatches={[match, ...feedMatches]}
+            initialPlayers={selectedTeamCtx.initialPlayers}
+            onSelectMatch={(nextMatch) =>
+              setSubNav({
+                rootMatchId: rootMatch?.id,
+                viewedMatch: nextMatch,
+                teamCtx: null,
+              })
+            }
+          />
+        </View>
+      ) : (
       <View style={styles.fullScreenPage}>
         {/* Header Superior: Barra de navegación completa */}
         <View style={[styles.topAppBar, { paddingTop: insets.top + 10 }]}>
           <TouchableOpacity
-            onPress={onClose}
+            onPress={handleRequestBack}
             style={styles.backButton}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel={viewedMatch ? 'Volver al partido anterior' : 'Volver a partidos'}
           >
             <ArrowLeft size={20} color={htzTokens.colors.onSurface} />
-            <Text style={styles.backButtonText}>Partidos</Text>
+            <Text style={styles.backButtonText}>{viewedMatch ? 'Volver' : 'Partidos'}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.appBarCenter}
             disabled={!onSelectTournament}
+            accessibilityRole={onSelectTournament ? 'button' : undefined}
+            accessibilityLabel={`Abrir torneo ${match.league}`}
             onPress={() => {
               if (onSelectTournament && match) {
                 onClose();
@@ -250,10 +368,19 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
           </View>
         </View>
 
-        {/* Marcador Principal Minimalista */}
+        {/* Marcador Principal Minimalista (equipos pulsables para ver su ficha) */}
         <View style={styles.minimalScoreboard}>
           {/* Equipo A */}
-          <View style={styles.minTeamCol}>
+          <Pressable
+            android_ripple={{ color: htzTokens.colors.ripple }}
+            onPress={() => handleOpenTeamSide('A')}
+            accessibilityRole="button"
+            accessibilityLabel={`Ver ficha de ${match.teamA.name}`}
+            style={({ pressed }) => [
+              styles.minTeamCol,
+              Platform.OS !== 'android' && pressed && styles.minTeamColPressed,
+            ]}
+          >
             <View style={styles.minLogoCircle}>
               {match.teamA.logo ? (
                 <Image source={{ uri: match.teamA.logo }} style={styles.minLogo} />
@@ -262,7 +389,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
               )}
             </View>
             <View style={styles.minNameRow}>
-              {match.teamA.isFav && <Star size={11} color="#FBBF24" fill="#FBBF24" />}
+              {isTeamAFav && <Star size={11} color={htzTokens.colors.favorite} fill={htzTokens.colors.favorite} />}
               <MarqueeText
                 text={match.teamA.name}
                 textStyle={styles.minTeamName}
@@ -270,7 +397,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
                 align="center"
               />
             </View>
-          </View>
+          </Pressable>
 
           {/* Centro: Tanteo y Estado Único */}
           <View style={styles.minScoreCenter}>
@@ -303,7 +430,16 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
           </View>
 
           {/* Equipo B */}
-          <View style={styles.minTeamCol}>
+          <Pressable
+            android_ripple={{ color: htzTokens.colors.ripple }}
+            onPress={() => handleOpenTeamSide('B')}
+            accessibilityRole="button"
+            accessibilityLabel={`Ver ficha de ${match.teamB.name}`}
+            style={({ pressed }) => [
+              styles.minTeamCol,
+              Platform.OS !== 'android' && pressed && styles.minTeamColPressed,
+            ]}
+          >
             <View style={styles.minLogoCircle}>
               {match.teamB.logo ? (
                 <Image source={{ uri: match.teamB.logo }} style={styles.minLogo} />
@@ -318,9 +454,9 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
                 containerStyle={styles.minTeamNameMarquee}
                 align="center"
               />
-              {match.teamB.isFav && <Star size={11} color="#FBBF24" fill="#FBBF24" />}
+              {isTeamBFav && <Star size={11} color={htzTokens.colors.favorite} fill={htzTokens.colors.favorite} />}
             </View>
-          </View>
+          </Pressable>
         </View>
 
         {/* Navegación por Pestañas con desplazamiento horizontal */}
@@ -358,16 +494,16 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
 
                   {match.tier && (
                     <View style={[styles.detailItem, styles.detailItemBorder]}>
-                      <Trophy size={16} color={match.tier === 'S' ? '#FBBF24' : htzTokens.colors.primary} />
+                      <Trophy size={16} color={match.tier === 'S' ? htzTokens.colors.favorite : htzTokens.colors.primary} />
                       <View style={{ flex: 1, marginLeft: 12 }}>
                         <Text style={styles.detailLabel}>Nivel del Torneo (Tier)</Text>
-                        <Text style={[styles.detailValue, match.tier === 'S' && { color: '#FBBF24', fontWeight: '700' }]}>
+                        <Text style={[styles.detailValue, match.tier === 'S' && { color: htzTokens.colors.favorite, fontWeight: '700' }]}>
                           {match.tier === 'S'
-                            ? '⭐ Tier S (Circuito Élite Oficial)'
+                            ? 'Tier S · Circuito Élite Oficial'
                             : match.tier === 'A'
-                            ? 'Tier A (Liga Principal Profesional)'
+                            ? 'Tier A · Liga Principal'
                             : match.tier === 'B'
-                            ? 'Tier B (Competición Regional)'
+                            ? 'Tier B · Competición Regional'
                             : `Tier ${match.tier}`}
                         </Text>
                       </View>
@@ -547,7 +683,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
                                 ) : isRunning && (g.scoreA !== undefined || g.scoreB !== undefined) ? (
                                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                     <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#EF4444' }} />
-                                    <Text style={[styles.mapPendingText, { color: '#EF4444', fontWeight: '700' }]}>
+                                    <Text style={[styles.mapPendingText, { color: htzTokens.colors.live, fontWeight: '700' }]}>
                                       En curso: {g.scoreA ?? 0} - {g.scoreB ?? 0}
                                     </Text>
                                   </View>
@@ -627,6 +763,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
             <View style={{ height: 28 }} />
           </ScrollView>
         </View>
+      )}
       </Modal>
     );
   };
@@ -646,7 +783,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
       paddingTop: 14,
       paddingBottom: 10,
       borderBottomWidth: 1,
-      borderBottomColor: '#242424',
+      borderBottomColor: htzTokens.colors.outlineVariant,
       backgroundColor: htzTokens.colors.surface,
     },
     backButton: {
@@ -687,12 +824,20 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
       paddingVertical: 14,
       backgroundColor: htzTokens.colors.surface,
       borderBottomWidth: 1,
-      borderBottomColor: '#242424',
+      borderBottomColor: htzTokens.colors.outlineVariant,
     },
     minTeamCol: {
       flex: 1,
+      minWidth: 0,
+      minHeight: 74,
       alignItems: 'center',
-      maxWidth: 110,
+      maxWidth: 170,
+      paddingHorizontal: 4,
+      paddingVertical: 6,
+      borderRadius: 10,
+    },
+    minTeamColPressed: {
+      backgroundColor: htzTokens.colors.surfaceVariant,
     },
     minLogoCircle: {
       width: 44,
@@ -732,22 +877,25 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
       minWidth: 0,
     },
     minScoreCenter: {
-      flex: 1,
+      flexShrink: 0,
+      minWidth: 96,
+      paddingHorizontal: 8,
       alignItems: 'center',
       justifyContent: 'center',
     },
     minBigScore: {
       fontSize: 28,
       fontWeight: '900',
-      color: '#FFFFFF',
+      color: htzTokens.colors.onPrimary,
       letterSpacing: 1,
+      fontVariant: ['tabular-nums'],
     },
     minLiveBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: 'rgba(239, 68, 68, 0.15)',
+      backgroundColor: htzTokens.colors.liveContainer,
       borderWidth: 1,
-      borderColor: '#EF4444',
+      borderColor: htzTokens.colors.liveBorder,
       paddingHorizontal: 8,
       paddingVertical: 3,
       borderRadius: 12,
@@ -758,7 +906,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
       width: 6,
       height: 6,
       borderRadius: 3,
-      backgroundColor: '#EF4444',
+      backgroundColor: htzTokens.colors.live,
     },
     minLiveBadgeText: {
       color: '#EF4444',
@@ -776,7 +924,7 @@ export const MatchDetailModal: React.FC<MatchDetailModalProps> = ({
       paddingVertical: 8,
       backgroundColor: htzTokens.colors.background,
       borderBottomWidth: 1,
-      borderBottomColor: '#242424',
+      borderBottomColor: htzTokens.colors.outlineVariant,
     },
   body: {
     paddingHorizontal: 16,

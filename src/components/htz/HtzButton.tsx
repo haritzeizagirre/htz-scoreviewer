@@ -1,6 +1,7 @@
 import React from 'react';
 import {
-  TouchableOpacity,
+  Pressable,
+  Platform,
   Text,
   StyleSheet,
   ActivityIndicator,
@@ -101,18 +102,27 @@ export const HtzButton: React.FC<HtzButtonProps> = ({
   };
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      style={getButtonStyles()}
+    <Pressable
+      android_ripple={
+        disabled || loading ? undefined : { color: htzTokens.colors.ripple }
+      }
+      style={({ pressed }) => [
+        ...getButtonStyles(),
+        Platform.OS !== 'android' && pressed && !(disabled || loading) && styles.pressed,
+      ]}
       disabled={disabled || loading}
       onPress={onPress}
+      hitSlop={size === 'sm' ? { top: 8, bottom: 8, left: 4, right: 4 } : undefined}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={
+        accessibilityLabel || (typeof children === 'string' ? children : undefined)
+      }
+      accessibilityState={{ disabled: disabled || loading }}
     >
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'primary' ? '#ffffff' : htzTokens.colors.primary}
+          color={variant === 'primary' ? htzTokens.colors.onPrimary : htzTokens.colors.primary}
         />
       ) : (
         <>
@@ -124,7 +134,7 @@ export const HtzButton: React.FC<HtzButtonProps> = ({
           )}
         </>
       )}
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
@@ -134,18 +144,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: htzTokens.radius.default,
+    overflow: 'hidden',
+  },
+  pressed: {
+    opacity: 0.8,
   },
   sizeSm: {
     paddingHorizontal: 12,
-    height: 32,
+    paddingVertical: 6,
+    minHeight: 32,
   },
   sizeMd: {
     paddingHorizontal: 18,
-    height: 44,
+    paddingVertical: 10,
+    minHeight: 44,
   },
   sizeLg: {
     paddingHorizontal: 24,
-    height: 50,
+    paddingVertical: 12,
+    minHeight: 50,
   },
   primary: {
     backgroundColor: htzTokens.colors.primary,

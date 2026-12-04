@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     backgroundColor: htzTokens.colors.surface,
     borderRadius: htzTokens.radius.lg,
     borderWidth: 1,
-    borderColor: htzTokens.colors.surfaceVariant,
+    borderColor: htzTokens.colors.outlineVariant,
     padding: htzTokens.spacing.md,
     overflow: 'hidden',
   },

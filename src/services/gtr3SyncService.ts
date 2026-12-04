@@ -1,7 +1,17 @@
 import { Gtr3ConfigState } from './types';
+import { findMasterTournamentForFavorite } from './tournamentMatcher';
 
 export const Gtr3SyncService = {
   generateConfigFileContent(config: Gtr3ConfigState): string {
+    // El reloj GTR 3 busca por nombre legible: traducir IDs maestros (`foot-CL`) a nombres únicos.
+    const readableTournaments: string[] = [];
+    for (const fav of config.favoriteTournaments || []) {
+      const name = findMasterTournamentForFavorite(fav)?.name ?? fav;
+      if (name && !readableTournaments.some((x) => x.toLowerCase() === name.toLowerCase())) {
+        readableTournaments.push(name);
+      }
+    }
+
     return `/**
  * Configuración global del Side Service (Smartphone / Amazfit GTR 3)
  * Autogenerada desde la app Score Viewer Pro en el Hub Móvil.
@@ -29,7 +39,7 @@ export const CONFIG = {
   // ==========================================
   // 4. TORNEOS Y LIGAS FAVORITAS
   // ==========================================
-  FAVORITE_TOURNAMENTS: ${JSON.stringify(config.favoriteTournaments, null, 4)},
+  FAVORITE_TOURNAMENTS: ${JSON.stringify(readableTournaments, null, 4)},
 
   // ==========================================
   // 5. AJUSTES AVANZADOS DEL RELOJ

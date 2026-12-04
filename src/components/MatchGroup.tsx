@@ -1,25 +1,25 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
 import Star from 'lucide-react-native/icons/star';
-import Globe from 'lucide-react-native/icons/globe';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import { Match, MatchRegion, SportCategory } from '../services/types';
 import { MatchRow } from './MatchRow';
 import { GameLogo } from './GameLogo';
 import { MarqueeText } from './MarqueeText';
 import { HtzCard, htzTokens } from './htz';
 
-function getRegionBadge(region?: MatchRegion): string | null {
+function getRegionLabel(region?: MatchRegion): string | null {
   switch (region) {
     case 'GLOBAL':
-      return 'GLO';
+      return 'Global';
     case 'EMEA':
-      return 'EU';
+      return 'EMEA';
     case 'ESPAÑA':
-      return 'ES';
+      return 'España';
     case 'AMERICAS':
-      return 'AME';
+      return 'Américas';
     case 'ASIA':
-      return 'ASIA';
+      return 'Asia';
     default:
       return null;
   }
@@ -43,8 +43,8 @@ interface MatchGroupProps {
 }
 
 /**
- * Tarjeta única de un grupo: una cabecera y, debajo, sus partidos como filas
- * compactas separadas por líneas (sin una tarjeta por partido).
+ * Tarjeta única de un grupo: una cabecera limpia (sin saturación de badges con bordes)
+ * y debajo sus partidos como filas compactas separadas por divisores sutiles.
  */
 export const MatchGroup: React.FC<MatchGroupProps> = ({
   matches,
@@ -52,8 +52,6 @@ export const MatchGroup: React.FC<MatchGroupProps> = ({
   onSelectTournament,
   variant = 'tournament',
 }) => {
-  // Orden garantizado dentro del grupo: primero los directos, después los próximos
-  // por cercanía y, al final, los resultados más recientes.
   const orderedMatches = React.useMemo(() => {
     const statusRank = (status: Match['status']): number =>
       status === 'LIVE' ? 0 : status === 'UPCOMING' ? 1 : 2;
@@ -79,6 +77,8 @@ export const MatchGroup: React.FC<MatchGroupProps> = ({
 
   const sample = matches[0];
   const isFavorites = variant === 'favorites';
+  const regionLabel = getRegionLabel(sample.region);
+  const canOpenTournament = Boolean(onSelectTournament) && !isFavorites;
 
   const handleSelectTournament = () => {
     if (!onSelectTournament) return;
@@ -90,80 +90,81 @@ export const MatchGroup: React.FC<MatchGroupProps> = ({
 
   return (
     <HtzCard elevated style={styles.group}>
-      {/* Cabecera del grupo */}
-      <View style={styles.header}>
-        {isFavorites ? (
-          <>
-            <Star size={16} color="#FBBF24" fill="#FBBF24" style={styles.headerStar} />
-            <Text style={styles.favTitle} numberOfLines={1}>
-              Equipos favoritos
-            </Text>
-          </>
-        ) : (
-          <>
-            <View style={styles.gameLogoBadge}>
-              <GameLogo game={sample.game} size={14} />
-            </View>
+      {isFavorites ? (
+        <View style={[styles.header, styles.favHeader]}>
+          <Star
+            size={15}
+            color={htzTokens.colors.favorite}
+            fill={htzTokens.colors.favorite}
+            style={styles.headerStar}
+          />
+          <Text style={styles.favTitle} numberOfLines={1}>
+            Equipos favoritos
+          </Text>
+          <Text style={styles.favCountText}>{matches.length}</Text>
+        </View>
+      ) : (
+        <Pressable
+          android_ripple={
+            canOpenTournament ? { color: htzTokens.colors.ripple } : undefined
+          }
+          style={({ pressed }) => [
+            styles.header,
+            Platform.OS !== 'android' && pressed && canOpenTournament && styles.headerPressed,
+          ]}
+          disabled={!canOpenTournament}
+          onPress={handleSelectTournament}
+          accessibilityRole={canOpenTournament ? 'button' : undefined}
+          accessibilityLabel={`Abrir torneo ${sample.league}`}
+        >
+          <View style={styles.gameLogoWrap}>
+            <GameLogo game={sample.game} size={17} />
+          </View>
 
-            {sample.tier && (
-              <View
-                style={[
-                  styles.tierBadge,
-                  sample.tier === 'S'
-                    ? styles.tierBadgeS
-                    : sample.tier === 'A'
-                    ? styles.tierBadgeA
-                    : styles.tierBadgeOther,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.tierBadgeText,
-                    sample.tier === 'S'
-                      ? styles.tierTextS
-                      : sample.tier === 'A'
-                      ? styles.tierTextA
-                      : styles.tierTextOther,
-                  ]}
-                >
-                  {sample.tier}
-                </Text>
-              </View>
-            )}
-
-            {sample.region && (
-              <View style={styles.regionBadge}>
-                {sample.region === 'GLOBAL' ? (
-                  <Globe size={11} color={htzTokens.colors.onSurfaceVariant} />
-                ) : (
-                  <Text style={styles.regionBadgeText}>{getRegionBadge(sample.region)}</Text>
+          <View style={styles.headerTextCol}>
+            <MarqueeText
+              text={sample.league}
+              textStyle={styles.leagueName}
+              containerStyle={styles.leagueNameWrapper}
+            />
+            {(sample.tier || regionLabel) && (
+              <View style={styles.metaRow}>
+                {sample.tier && (
+                  <Text
+                    style={[
+                      styles.metaText,
+                      sample.tier === 'S' && styles.metaTextTierS,
+                      sample.tier === 'A' && styles.metaTextTierA,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    Tier {sample.tier}
+                  </Text>
+                )}
+                {sample.tier && regionLabel && <Text style={styles.metaDot}>·</Text>}
+                {regionLabel && (
+                  <Text style={styles.metaText} numberOfLines={1}>
+                    {regionLabel}
+                  </Text>
                 )}
               </View>
             )}
+          </View>
 
-            <TouchableOpacity
-              style={styles.leagueNameWrapper}
-              disabled={!onSelectTournament}
-              onPress={handleSelectTournament}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <MarqueeText
-                text={sample.league}
-                textStyle={styles.leagueName}
-                containerStyle={styles.leagueNameWrapper}
-              />
-            </TouchableOpacity>
+          {sample.isFavTournament && (
+            <Star
+              size={13}
+              color={htzTokens.colors.favorite}
+              fill={htzTokens.colors.favorite}
+              style={styles.favStar}
+            />
+          )}
 
-            {sample.isFavTournament && (
-              <Star size={13} color="#FBBF24" fill="#FBBF24" style={styles.favStar} />
-            )}
-          </>
-        )}
-
-        <View style={styles.countBadge}>
-          <Text style={styles.countText}>{matches.length}</Text>
-        </View>
-      </View>
+          {canOpenTournament && (
+            <ChevronRight size={15} color={htzTokens.colors.outline} style={styles.chevron} />
+          )}
+        </Pressable>
+      )}
 
       {/* Partidos del grupo como filas compactas */}
       <View>
@@ -173,6 +174,7 @@ export const MatchGroup: React.FC<MatchGroupProps> = ({
             match={m}
             isLast={i === orderedMatches.length - 1}
             showGame={isFavorites}
+            leagueLabel={isFavorites ? m.league : undefined}
             onPress={() => onSelectMatch(m)}
           />
         ))}
@@ -189,13 +191,21 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderBottomWidth: 1,
-    borderBottomColor: htzTokens.colors.surfaceVariant,
+    borderBottomColor: htzTokens.colors.outlineVariant,
+    gap: 10,
+  },
+  headerPressed: {
+    opacity: 0.72,
+  },
+  favHeader: {
+    minHeight: 44,
+    backgroundColor: htzTokens.colors.surfaceContainerHigh,
   },
   headerStar: {
-    marginRight: 7,
     flexShrink: 0,
   },
   favTitle: {
@@ -206,104 +216,57 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.1,
   },
-  gameLogoBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 6,
-    flexShrink: 0,
-  },
-  tierBadge: {
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-    marginRight: 6,
-    borderWidth: 1,
-    minWidth: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  tierBadgeS: {
-    backgroundColor: 'rgba(251, 191, 36, 0.18)',
-    borderColor: 'rgba(251, 191, 36, 0.55)',
-  },
-  tierBadgeA: {
-    backgroundColor: 'rgba(74, 124, 89, 0.22)',
-    borderColor: 'rgba(74, 124, 89, 0.5)',
-  },
-  tierBadgeOther: {
-    backgroundColor: 'rgba(115, 115, 115, 0.15)',
-    borderColor: 'rgba(115, 115, 115, 0.35)',
-  },
-  tierBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  tierTextS: {
-    color: '#FBBF24',
-  },
-  tierTextA: {
-    color: htzTokens.colors.inversePrimary,
-  },
-  tierTextOther: {
-    color: htzTokens.colors.outline,
-  },
-  regionBadge: {
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-    borderRadius: 4,
-    marginRight: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    minHeight: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  regionBadgeText: {
-    fontSize: 9,
+  favCountText: {
+    fontSize: 12,
     fontWeight: '700',
     color: htzTokens.colors.onSurfaceVariant,
-    letterSpacing: 0.2,
+    fontVariant: ['tabular-nums'],
   },
-  leagueNameWrapper: {
+  gameLogoWrap: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  headerTextCol: {
     flex: 1,
     minWidth: 0,
+    gap: 2,
+  },
+  leagueNameWrapper: {
+    width: '100%',
   },
   leagueName: {
     color: htzTokens.colors.onSurface,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 13.5,
+    fontWeight: '700',
     letterSpacing: 0.1,
   },
-  favStar: {
-    marginLeft: 6,
-    flexShrink: 0,
-  },
-  countBadge: {
-    marginLeft: 6,
-    minWidth: 20,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 9,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+  metaRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 5,
+  },
+  metaText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: htzTokens.colors.outline,
+  },
+  metaTextTierS: {
+    color: htzTokens.colors.favorite,
+  },
+  metaTextTierA: {
+    color: htzTokens.colors.inversePrimary,
+  },
+  metaDot: {
+    fontSize: 11,
+    color: htzTokens.colors.outline,
+  },
+  favStar: {
     flexShrink: 0,
   },
-  countText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: htzTokens.colors.onSurfaceVariant,
+  chevron: {
+    flexShrink: 0,
   },
 });

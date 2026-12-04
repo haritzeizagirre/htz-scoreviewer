@@ -83,6 +83,8 @@ export const HtzChip: React.FC<HtzChipProps> = ({
           onPress={onRemove}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           style={styles.removeBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`Quitar ${label}`}
         >
           <Text style={[styles.removeText, getTextStyle()]}>✕</Text>
         </TouchableOpacity>
@@ -92,7 +94,14 @@ export const HtzChip: React.FC<HtzChipProps> = ({
 
   if (onPress) {
     return (
-      <TouchableOpacity activeOpacity={0.75} onPress={onPress}>
+      <TouchableOpacity
+        activeOpacity={0.75}
+        onPress={onPress}
+        hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ selected }}
+      >
         {content}
       </TouchableOpacity>
     );
@@ -106,7 +115,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    height: 30,
+    paddingVertical: 5,
+    minHeight: 30,
     borderRadius: htzTokens.radius.full,
     borderWidth: 1,
   },

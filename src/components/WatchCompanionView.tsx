@@ -121,7 +121,6 @@ export const WatchCompanionView: React.FC<WatchCompanionViewProps> = ({
     { key: 'r6', label: 'Rainbow Six Siege (Majors)' },
     { key: 'cs2', label: 'Counter-Strike 2' },
     { key: 'dota2', label: 'Dota 2' },
-    { key: 'rocket_league', label: 'Rocket League' },
   ];
 
   return (
@@ -145,7 +144,7 @@ export const WatchCompanionView: React.FC<WatchCompanionViewProps> = ({
                 <View style={{ flex: 1, marginLeft: 14 }}>
                   <Text style={styles.bannerTitle}>Amazfit GTR 3 (Zepp OS 1.0)</Text>
                   <Text style={styles.bannerDesc}>
-                    Configura tus deportes, equipos y opciones sin necesidad de editar código manualmente.
+                    Sincroniza deportes, equipos y pantalla del reloj.
                   </Text>
                 </View>
               </View>

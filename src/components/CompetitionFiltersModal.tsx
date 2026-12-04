@@ -212,6 +212,9 @@ export const CompetitionFiltersModal: React.FC<CompetitionFiltersModalProps> = (
                   style={styles.resetBtn}
                   onPress={onResetFilters}
                   activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpiar filtros"
                 >
                   <RotateCcw size={13} color={htzTokens.colors.primary} />
                   <Text style={styles.resetText}>Limpiar</Text>
@@ -221,6 +224,8 @@ export const CompetitionFiltersModal: React.FC<CompetitionFiltersModalProps> = (
                 onPress={onClose}
                 style={styles.closeBtn}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar"
               >
                 <X size={20} color={htzTokens.colors.outline} />
               </TouchableOpacity>
@@ -250,6 +255,9 @@ export const CompetitionFiltersModal: React.FC<CompetitionFiltersModalProps> = (
                     ]}
                     onPress={() => onSelectTier(item.key)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Nivel ${item.label}`}
+                    accessibilityState={{ selected: isSelected }}
                   >
                     <View
                       style={[
@@ -312,6 +320,9 @@ export const CompetitionFiltersModal: React.FC<CompetitionFiltersModalProps> = (
                     ]}
                     onPress={() => onSelectRegion(item.key)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Región ${item.label}`}
+                    accessibilityState={{ selected: isSelected }}
                   >
                     <View
                       style={[

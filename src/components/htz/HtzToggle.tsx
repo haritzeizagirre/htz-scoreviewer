@@ -32,10 +32,11 @@ export const HtzToggle: React.FC<HtzToggleProps> = ({
           false: htzTokens.colors.surfaceVariant,
           true: htzTokens.colors.primary,
         }}
-        thumbColor="#FFFFFF"
+        thumbColor={htzTokens.colors.onPrimary}
         value={checked}
         onValueChange={onChange}
         disabled={disabled}
+        accessibilityLabel={label}
       />
     </View>
   );

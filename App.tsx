@@ -25,7 +25,7 @@ export default function App() {
       />
       <SafeAreaView
         style={{ flex: 1, backgroundColor: htzTokens.colors.background }}
-        edges={['top', 'bottom']}
+        edges={['top']}
       >
         <ScoreViewerApp onExitToHub={handleExit} storage={AppStorage} />
       </SafeAreaView>

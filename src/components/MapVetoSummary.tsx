@@ -48,12 +48,12 @@ const TeamLogo: React.FC<{ logo?: string; name: string; size: number }> = ({ log
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: '#333',
+        backgroundColor: htzTokens.colors.surfaceContainerHighest,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Text style={{ color: '#FFF', fontSize: size * 0.42, fontWeight: '800' }}>
+      <Text style={{ color: htzTokens.colors.onPrimary, fontSize: size * 0.42, fontWeight: '800' }}>
         {name.slice(0, 2).toUpperCase()}
       </Text>
     </View>
@@ -198,7 +198,7 @@ export const MapVetoSummary: React.FC<MapVetoSummaryProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#1E1E1E',
+    backgroundColor: htzTokens.colors.surfaceContainer,
     borderColor: htzTokens.colors.surfaceVariant,
     borderWidth: 1,
     borderRadius: 8,
@@ -228,10 +228,10 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 4,
     borderBottomWidth: 1,
-    borderBottomColor: '#2A2A2A',
+    borderBottomColor: htzTokens.colors.outlineVariant,
   },
   mapRowAlt: {
-    backgroundColor: '#1A1A1A',
+    backgroundColor: htzTokens.colors.background,
   },
   mapName: {
     color: htzTokens.colors.onSurface,
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   tagDecider: {
-    color: '#FBBF24',
+    color: htzTokens.colors.favorite,
     backgroundColor: 'rgba(251, 191, 36, 0.15)',
   },
   tagWithLogo: {
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   tagWinLabel: {
-    color: '#4ADE80',
+    color: htzTokens.colors.positive,
   },
   bansRow: {
     flexDirection: 'row',
@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#2A2A2A',
+    borderTopColor: htzTokens.colors.outlineVariant,
     flexWrap: 'wrap',
   },
   bansLabel: {

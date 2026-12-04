@@ -7,6 +7,8 @@ import {
   ScrollView,
   TouchableOpacity,
   Switch,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Bell from 'lucide-react-native/icons/bell';
@@ -499,7 +501,15 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+            <KeyboardAvoidingView
+              style={styles.body}
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            >
+            <ScrollView
+              style={styles.body}
+              contentContainerStyle={styles.bodyContent}
+              keyboardShouldPersistTaps="handled"
+            >
               {/* Permiso + prueba */}
               <HtzCard style={styles.card}>
                 <View style={styles.permissionRow}>
@@ -691,6 +701,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
               <View style={{ height: 30 }} />
             </ScrollView>
+            </KeyboardAvoidingView>
           </View>
         </SafeAreaView>
       </SafeAreaProvider>

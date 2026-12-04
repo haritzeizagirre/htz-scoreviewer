@@ -1,8 +1,43 @@
 import { Platform } from 'react-native';
-import { VlrMatchData, VlrMapData, VlrPlayerStats, VlrVetoRow } from './types';
+import { PlayerInfo, VlrMatchData, VlrMapData, VlrPlayerStats, VlrVetoRow } from './types';
 
 // Memoria caché para evitar consultas redundantes a la web
 const VLR_CACHE = new Map<string, VlrMatchData>();
+const VLR_TEAM_ROSTER_CACHE = new Map<string, PlayerInfo[]>();
+
+function mapVlrStatsToPlayers(stats: VlrPlayerStats[]): PlayerInfo[] {
+  return stats
+    .filter((p) => p && p.name && p.name !== '-')
+    .map((p) => ({
+      id: `vlr-${p.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+      name: p.name,
+      nickname: p.name,
+      role: p.agentName || undefined,
+      nationality: p.countryCode ? p.countryCode.toUpperCase() : undefined,
+    }));
+}
+
+function cacheVlrTeamRosters(teamA: string, teamB: string, data: VlrMatchData): void {
+  if (!data?.maps || data.maps.length === 0) return;
+  const preferredMap =
+    data.maps.find((m) => m.mapNumber === 0 && (m.teamAStats.length > 0 || m.teamBStats.length > 0)) ||
+    data.maps.find((m) => m.teamAStats.length > 0 || m.teamBStats.length > 0);
+  if (!preferredMap) return;
+
+  const playersA = mapVlrStatsToPlayers(preferredMap.teamAStats);
+  const playersB = mapVlrStatsToPlayers(preferredMap.teamBStats);
+
+  if (playersA.length > 0) {
+    for (const key of normalizeTeamKey(teamA)) {
+      VLR_TEAM_ROSTER_CACHE.set(key, playersA);
+    }
+  }
+  if (playersB.length > 0) {
+    for (const key of normalizeTeamKey(teamB)) {
+      VLR_TEAM_ROSTER_CACHE.set(key, playersB);
+    }
+  }
+}
 
 /**
  * Normaliza nombres de equipos para búsquedas en las URLs de VLR.gg
@@ -353,7 +388,9 @@ export const VlrScraperService = {
   ): Promise<VlrMatchData | null> {
     const cacheKey = `${teamA.toLowerCase().trim()}_vs_${teamB.toLowerCase().trim()}`;
     if (VLR_CACHE.has(cacheKey)) {
-      return VLR_CACHE.get(cacheKey)!;
+      const cached = VLR_CACHE.get(cacheKey)!;
+      cacheVlrTeamRosters(teamA, teamB, cached);
+      return cached;
     }
 
     try {
@@ -368,6 +405,7 @@ export const VlrScraperService = {
 
       const html = await fetchVlrHtml(targetUrl);
       const parsedData = parseVlrMatchHtml(html, targetUrl);
+      cacheVlrTeamRosters(teamA, teamB, parsedData);
 
       if (parsedData.maps.length > 0 || parsedData.vetoText || parsedData.matchTitle) {
         // Solo cachear en memoria si el encuentro ha finalizado por completo para no congelar datos en directo
@@ -394,5 +432,18 @@ export const VlrScraperService = {
       console.warn('Error en VlrScraperService:', err);
       return null;
     }
+  },
+
+  /**
+   * Devuelve jugadores cacheados de un equipo si ya se consultó algún partido suyo en VLR.
+   */
+  getCachedPlayersForTeam(teamName: string): PlayerInfo[] {
+    for (const key of normalizeTeamKey(teamName)) {
+      const found = VLR_TEAM_ROSTER_CACHE.get(key);
+      if (found && found.length > 0) {
+        return [...found];
+      }
+    }
+    return [];
   },
 };

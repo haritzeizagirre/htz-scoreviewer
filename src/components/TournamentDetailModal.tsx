@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, View, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { TournamentItem } from '../services/types';
+import { Match, TeamCatalogItem, TournamentItem } from '../services/types';
 import { TournamentDetailView } from './TournamentDetailView';
 import { htzTokens } from './htz/tokens';
 
@@ -14,6 +14,8 @@ interface TournamentDetailModalProps {
   pandaToken?: string;
   footballToken?: string;
   favoriteTeams?: string[];
+  onToggleTeam?: (team: TeamCatalogItem | string) => void;
+  feedMatches?: Match[];
 }
 
 export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
@@ -25,6 +27,8 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
   pandaToken,
   footballToken,
   favoriteTeams = [],
+  onToggleTeam,
+  feedMatches = [],
 }) => {
   if (!tournament) return null;
 
@@ -49,6 +53,8 @@ export const TournamentDetailModal: React.FC<TournamentDetailModalProps> = ({
               pandaToken={pandaToken}
               footballToken={footballToken}
               favoriteTeams={favoriteTeams}
+              onToggleTeam={onToggleTeam}
+              feedMatches={feedMatches}
             />
           </View>
         </SafeAreaView>

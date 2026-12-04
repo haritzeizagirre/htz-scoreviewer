@@ -8,6 +8,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
+  Pressable,
   BackHandler,
   Platform,
   AppState,
@@ -15,10 +16,8 @@ import {
   NativeSyntheticEvent,
   NativeScrollEvent,
 } from 'react-native';
-import type { ViewStyle, AppStateStatus } from 'react-native';
+import type { AppStateStatus } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import ChevronLeft from 'lucide-react-native/icons/chevron-left';
-import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import ChevronDown from 'lucide-react-native/icons/chevron-down';
 import ChevronUp from 'lucide-react-native/icons/chevron-up';
 import Trophy from 'lucide-react-native/icons/trophy';
@@ -28,15 +27,11 @@ import Star from 'lucide-react-native/icons/star';
 import Key from 'lucide-react-native/icons/key';
 import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import CheckCircle2 from 'lucide-react-native/icons/circle-check-big';
-import AlertCircle from 'lucide-react-native/icons/circle-alert';
-import Wifi from 'lucide-react-native/icons/wifi';
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
 import Compass from 'lucide-react-native/icons/compass';
 import Gamepad2 from 'lucide-react-native/icons/gamepad-2';
 import X from 'lucide-react-native/icons/x';
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw';
-import Eye from 'lucide-react-native/icons/eye';
-import EyeOff from 'lucide-react-native/icons/eye-off';
 import Bell from 'lucide-react-native/icons/bell';
 import { SubAppProps } from './types';
 import {
@@ -53,6 +48,11 @@ import {
 } from './services/types';
 import { ScoreService, isGameCategoryEnabled } from './services/scoreService';
 import {
+  GENERIC_TOURNAMENT_TOKENS,
+  includesWholeWord,
+  normalizeAscii,
+} from './services/tournamentMatcher';
+import {
   MatchSnapshot,
   toMatchSnapshot,
   diffMatchEvents,
@@ -64,12 +64,13 @@ import {
 } from './services/notificationEngine';
 import { AppNotifications } from './services/notificationService';
 import { PushService } from './services/pushService';
-import { FootballStatsService } from './services/footballStatsService';
+import { EspnFootballService } from './services/espnFootballService';
 import { NotificationsModal } from './components/NotificationsModal';
 import { MatchGroup } from './components/MatchGroup';
 import { MatchDetailModal } from './components/MatchDetailModal';
 import { GameManagementModal } from './components/GameManagementModal';
 import { WatchCompanionView } from './components/WatchCompanionView';
+import { ApiSettingsView } from './components/ApiSettingsView';
 import { CatalogExplorerView } from './components/CatalogExplorerView';
 import { TournamentHubView } from './components/TournamentHubView';
 import { TournamentDetailView } from './components/TournamentDetailView';
@@ -82,8 +83,6 @@ import {
 } from './components/CompetitionFiltersModal';
 import {
   HtzButton,
-  HtzCard,
-  HtzInput,
   HtzSportChip,
   htzTokens,
 } from './components/htz';
@@ -97,7 +96,6 @@ const DEFAULT_ENABLED_GAMES = {
   cs2: true,
   r6: true,
   dota2: true,
-  rocket_league: false,
 };
 
 const DEFAULT_TEAMS = [
@@ -249,16 +247,6 @@ type ScoreListItem = {
 
 const scoreItemKey = (item: ScoreListItem) => item.key;
 
-// En web, React Native Web no implementa snapToInterval/disableIntervalMomentum,
-// así que el anclaje de página se hace con scroll-snap CSS. Estas propiedades CSS
-// no están tipadas por React Native en ViewStyle, por eso se declaran aparte.
-const WEB_PAGER_SNAP_STYLE = { scrollSnapType: 'x mandatory' } as unknown as ViewStyle;
-const WEB_PAGE_SNAP_STYLE = {
-  scrollSnapAlign: 'start',
-  // Impide que un mismo gesto salte más de una página
-  scrollSnapStop: 'always',
-} as unknown as ViewStyle;
-
 // Sin eventos de scroll durante este tiempo se considera que un gesto ha terminado
 const SCROLL_GESTURE_GAP_MS = 180;
 
@@ -275,6 +263,7 @@ const BOTTOM_TABS: { id: MainTab; label: string; Icon: React.ComponentType<{ siz
 const MemoTournamentHubView = React.memo(TournamentHubView);
 const MemoCatalogExplorerView = React.memo(CatalogExplorerView);
 const MemoWatchCompanionView = React.memo(WatchCompanionView);
+const MemoApiSettingsView = React.memo(ApiSettingsView);
 const MemoMatchGroup = React.memo(MatchGroup);
 
 export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
@@ -325,6 +314,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
 
   // Filters for Scores
   const [sportFilter, setSportFilter] = useState<'TODOS' | SportCategory>('TODOS');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [tierFilter, setTierFilter] = useState<TierFilterOption>('TODOS');
   const [regionFilter, setRegionFilter] = useState<RegionFilterOption>('TODOS');
   const [searchQuery, setSearchQuery] = useState('');
@@ -352,12 +342,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
   // Ancho de cada página: el medido en el contenedor y, si aún no se conoce, el de la ventana
   const pageWidth = pagerWidth > 0 ? pagerWidth : windowWidth;
 
-  // Diagnostic states for API testing
-  const [testingPanda, setTestingPanda] = useState(false);
-  const [pandaTestResult, setPandaTestResult] = useState<{ success: boolean; message: string; count?: number } | null>(null);
-  const [testingFootball, setTestingFootball] = useState(false);
-  const [footballTestResult, setFootballTestResult] = useState<{ success: boolean; message: string; count?: number } | null>(null);
-
   // Watch Configuration state
   const [watchConfig, setWatchConfig] = useState<Gtr3ConfigState>({
     pandaToken: '', // Seguridad: no hardcodear tokens. Se configuran en la pestaña APIs y se guardan en storage.
@@ -371,13 +355,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     maxMatches: 15,
     notifications: DEFAULT_NOTIFICATION_SETTINGS,
   });
-
-  // Borradores locales de los tokens de la pestaña APIs. Se editan aquí y solo se
-  // aplican a la configuración (y relanzan peticiones) al pulsar "Guardar y Aplicar Claves".
-  const [pandaTokenDraft, setPandaTokenDraft] = useState('');
-  const [footballTokenDraft, setFootballTokenDraft] = useState('');
-  const [showPandaToken, setShowPandaToken] = useState(false);
-  const [showFootballToken, setShowFootballToken] = useState(false);
 
   // Toast/snackbar propio: react-native-web no implementa Alert.alert (es un no-op).
   const [toast, setToast] = useState<string | null>(null);
@@ -415,6 +392,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
   const activeFiltersCount =
     (tierFilter !== 'TODOS' ? 1 : 0) +
     (regionFilter !== 'TODOS' ? 1 : 0);
+  const panelFiltersCount = activeFiltersCount + (onlyFavorites ? 1 : 0);
 
   // ¿Hay algún token de API configurado? Si no, los estados vacíos lo explican y
   // ofrecen un acceso directo a la pestaña APIs.
@@ -556,9 +534,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
         };
 
         setWatchConfig((prev) => ({ ...prev, ...nextConfig }));
-        // Los campos de token de la pestaña APIs se editan sobre borradores locales.
-        setPandaTokenDraft(storedConfig.pandaToken || '');
-        setFootballTokenDraft(storedConfig.footballToken || '');
         // La app ya puede pedir datos; la escritura de normalización no debe
         // retrasar el arranque.
         setConfigReady(true);
@@ -635,7 +610,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
 
   /**
    * Incidencias de fútbol (gol con goleador y minuto, rojas/segundas amarillas
-   * y goles anulados por el VAR) desde FotMob, para los partidos en directo que
+   * y goles anulados por el VAR) desde ESPN, para los partidos en directo que
    * interesan para alertas: Football-Data no publica eventos de partido en el
    * plan gratuito. Se adjuntan a `details` y el motor decide qué avisar.
    */
@@ -670,7 +645,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
       await Promise.allSettled(
         candidates.slice(0, 6).map(async (m) => {
           try {
-            const detail = await FootballStatsService.getMatchDetail(m);
+            const detail = await EspnFootballService.getMatchDetail(m);
             if (!detail) return;
             const redCards = detail.bookings.filter((b) => b.card !== 'YELLOW');
             m.details = {
@@ -682,7 +657,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                 : {}),
             };
           } catch (err) {
-            console.warn('Incidencias de fútbol (FotMob) fallaron:', err);
+            console.warn('Incidencias de fútbol (ESPN) fallaron:', err);
           }
         })
       );
@@ -867,7 +842,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
             forceRefresh,
           },
           // Primera pintura: fuentes principales. Los enriquecimientos opcionales
-          // (Gezzly/FotMob) llegan después y actualizan la misma lista.
+          // (Gezzly/ESPN) llegan después y actualizan la misma lista.
           (partial) => {
             if (requestSeq !== requestSeqRef.current) return;
             const now = Date.now();
@@ -1146,16 +1121,16 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     const gamePool = game ? all.filter((t) => t.game === game) : all;
 
     // 4. Mejor torneo del catálogo cuyo nombre/shortName/slug aparezca en la
-    //    cadena original. Se exige coincidencia de 4+ caracteres y gana la más
-    //    larga (evita que un genérico como "VCT" abra VCT Masters).
+    //    cadena original como palabra completa (evita "Championship" -> "Champions").
+    //    Se descartan palabras genéricas y se exige coincidencia de 4+ caracteres.
     let bestRaw: { tournament: TournamentItem; length: number } | null = null;
     for (const t of gamePool) {
       const variants = [t.name, t.shortName, t.slug]
         .filter((v): v is string => Boolean(v))
-        .map((v) => v.toLowerCase().trim())
-        .filter((v) => v.length >= 4);
+        .map((v) => normalizeAscii(v))
+        .filter((v) => v.length >= 4 && !GENERIC_TOURNAMENT_TOKENS.has(v));
       for (const v of variants) {
-        if (rawLower.includes(v) && (!bestRaw || v.length > bestRaw.length)) {
+        if (includesWholeWord(rawLower, v, 4) && (!bestRaw || v.length > bestRaw.length)) {
           bestRaw = { tournament: t, length: v.length };
         }
       }
@@ -1172,17 +1147,21 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
       .replace(/\s*\(.*\)$/, '')
       .trim();
     const cleanLower = cleanLeague.toLowerCase();
+    const cleanNorm = normalizeAscii(cleanLower);
 
-    // Solo se intenta la coincidencia difusa si el nombre limpio es suficientemente
-    // específico: un "VCT" a secas no debe abrir VCT Masters.
-    if (cleanLower.length >= 5) {
-      const candidates = gamePool.filter(
-        (t) =>
-          t.name.toLowerCase() === cleanLower ||
-          (t.shortName && t.shortName.toLowerCase() === cleanLower) ||
-          t.name.toLowerCase().includes(cleanLower) ||
-          cleanLower.includes(t.name.toLowerCase())
-      );
+    // Solo se intenta la coincidencia si el nombre limpio es específico y no genérico:
+    // "Championship" o "VCT" a secas no deben abrir Champions League ni VCT Masters.
+    if (cleanNorm.length >= 5 && !GENERIC_TOURNAMENT_TOKENS.has(cleanNorm)) {
+      const candidates = gamePool.filter((t) => {
+        const tNameNorm = normalizeAscii(t.name);
+        const tShortNorm = normalizeAscii(t.shortName);
+        return (
+          tNameNorm === cleanNorm ||
+          (tShortNorm && tShortNorm === cleanNorm && !GENERIC_TOURNAMENT_TOKENS.has(tShortNorm)) ||
+          includesWholeWord(tNameNorm, cleanNorm, 5) ||
+          includesWholeWord(cleanNorm, tNameNorm, 5)
+        );
+      });
       if (candidates.length > 0) {
         candidates.sort((a, b) => b.name.length - a.name.length);
         setSelectedTournament(withMatchHints(candidates[0]));
@@ -1244,7 +1223,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
         cs2: true,
         r6: true,
         dota2: true,
-        rocket_league: false,
       };
     } else if (preset === 'esports') {
       newEnabled = {
@@ -1254,7 +1232,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
         cs2: true,
         r6: true,
         dota2: true,
-        rocket_league: false,
       };
     } else if (preset === 'football') {
       newEnabled = {
@@ -1264,7 +1241,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
         cs2: false,
         r6: false,
         dota2: false,
-        rocket_league: false,
       };
     }
     const newConfig = { ...configRef.current, enabledGames: newEnabled };
@@ -1273,44 +1249,32 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     await storage.set('watch_config', newConfig);
   }, [storage]);
 
-  // Run PandaScore diagnostic test
-  const handleTestPanda = async () => {
-    setTestingPanda(true);
-    setPandaTestResult(null);
-    try {
-      const result = await ScoreService.testPandaScore(pandaTokenDraft.trim());
-      setPandaTestResult(result);
-    } catch (err: any) {
-      setPandaTestResult({ success: false, message: err.message || 'Error inesperado' });
-    } finally {
-      setTestingPanda(false);
-    }
-  };
-
-  // Run Football-Data diagnostic test
-  const handleTestFootball = async () => {
-    setTestingFootball(true);
-    setFootballTestResult(null);
-    try {
-      const result = await ScoreService.testFootball(footballTokenDraft.trim());
-      setFootballTestResult(result);
-    } catch (err: any) {
-      setFootballTestResult({ success: false, message: err.message || 'Error inesperado' });
-    } finally {
-      setTestingFootball(false);
-    }
-  };
+  const handleSaveApiTokens = useCallback(
+    async (pandaToken: string, footballToken: string) => {
+      const nextConfig: Gtr3ConfigState = {
+        ...configRef.current,
+        pandaToken,
+        footballToken,
+      };
+      configRef.current = nextConfig;
+      setWatchConfig(nextConfig);
+      await storage.set('watch_config', nextConfig);
+      // Aplicar ya los tokens recién guardados sin esperar al siguiente render.
+      loadMatches(true, nextConfig);
+      showToast('Claves guardadas. Recargando partidos en vivo...');
+      navigateToTab('scores');
+    },
+    [loadMatches, navigateToTab, showToast, storage]
+  );
 
   // Coincidencia con los filtros de deporte / competición / búsqueda (el estado se aplica aparte)
   const matchesActiveFilters = useCallback((m: Match) => {
     const matchesGameEnabled = isGameCategoryEnabled(m.game, watchConfig.enabledGames);
     if (!matchesGameEnabled) return false;
 
-    // En la vista general (Todos los deportes) mostramos únicamente los partidos de
-    // equipos o torneos favoritos. Los torneos Élite (Tier S) se añaden a favoritos
-    // por defecto, de modo que aparecen marcados pero se pueden quitar.
-    // Al filtrar por un deporte concreto se muestran todos los partidos de ese deporte.
-    const matchesFav = Boolean(m.hasFav) || sportFilter !== 'TODOS';
+    // "Todos" muestra todos los partidos de los deportes habilitados. El chip
+    // independiente "Favoritos" restringe la vista a equipos o torneos favoritos.
+    const matchesFav = !onlyFavorites || Boolean(m.hasFav);
     const matchesSport = sportFilter === 'TODOS' || m.game === sportFilter;
 
     let matchesTier = true;
@@ -1345,7 +1309,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
       m.teamB.name.toLowerCase().includes(q) ||
       m.league.toLowerCase().includes(q);
     return matchesFav && matchesSport && matchesTier && matchesRegion && matchesQuery;
-  }, [watchConfig.enabledGames, sportFilter, tierFilter, regionFilter, searchQuery]);
+  }, [watchConfig.enabledGames, onlyFavorites, sportFilter, tierFilter, regionFilter, searchQuery]);
 
   // Días con partidos próximos (para la tira semanal de la página "Próximos").
   // Se calculan sobre todos los próximos filtrados; el filtro de día se aplica después.
@@ -1400,10 +1364,10 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     (Object.keys(matchesByStatus) as MatchStatus[]).forEach((st) => {
       const pageMatches = matchesByStatus[st];
       const favorite = pageMatches.filter((m) => m.teamA.isFav || m.teamB.isFav);
-      // Los partidos de equipos favoritos se muestran también dentro del grupo de
-      // su torneo (además de en la sección destacada), para que un partido que
-      // aparece en favoritos también aparezca en su competición.
-      result[st] = { favorite, groups: groupMatchesByLeague(pageMatches) };
+      // Los partidos de equipos favoritos ya muestran su torneo dentro de "Equipos
+      // favoritos"; evitamos duplicarlos en la tarjeta de competición justo debajo.
+      const nonFavorite = pageMatches.filter((m) => !m.teamA.isFav && !m.teamB.isFav);
+      result[st] = { favorite, groups: groupMatchesByLeague(nonFavorite) };
     });
     return result;
   }, [matchesByStatus]);
@@ -1444,10 +1408,6 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
   // Si la página activa ya no existe (p.ej. terminan los directos), cae a la página por defecto
   const currentStatusTab = statusPages.includes(statusTab) ? statusTab : defaultStatusTab;
   const activeStatusIndex = Math.max(0, statusPages.indexOf(currentStatusTab));
-  // Páginas vecinas: lo que aparece al deslizar hacia cada lado
-  const leftPage = activeStatusIndex > 0 ? statusPages[activeStatusIndex - 1] : undefined;
-  const rightPage =
-    activeStatusIndex < statusPages.length - 1 ? statusPages[activeStatusIndex + 1] : undefined;
 
   // Al entrar en la pestaña Partidos se muestra la página por defecto. Hasta que el usuario
   // navegue (swipe o pulsando una pestaña), la vista sigue automáticamente a esa página.
@@ -1461,6 +1421,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
 
   // Mantiene sincronizada la posición del paginador horizontal con la pestaña activa
   const syncPagerToActiveTab = useCallback(() => {
+    if (Platform.OS === 'web') return;
     if (suppressPagerSyncRef.current) {
       suppressPagerSyncRef.current = false;
       return;
@@ -1530,6 +1491,136 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
     setStatusTab(st);
   }, [pageWidth, statusPages, statusTab]);
 
+  const renderStatusList = (st: MatchStatus) => {
+    const pageMatches = matchesByStatus[st];
+    return (
+      <FlatList
+        key={st}
+        style={styles.scoresList}
+        contentContainerStyle={styles.scoresListContent}
+        data={listItemsByStatus[st]}
+        keyExtractor={scoreItemKey}
+        renderItem={renderScoreItem}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        updateCellsBatchingPeriod={50}
+        windowSize={7}
+        nestedScrollEnabled
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={htzTokens.colors.primary}
+          />
+        }
+        ListHeaderComponent={
+          pageMatches.length > 0 && st === 'UPCOMING' && upcomingDays.length >= 2 ? (
+            <View style={styles.weekStripWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.weekStrip}
+              >
+                <TouchableOpacity
+                  style={styles.weekDayBtn}
+                  onPress={() => setWeekDayFilter(null)}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver todos los próximos partidos"
+                >
+                  <Text
+                    style={[
+                      styles.weekDayText,
+                      !effectiveWeekDayFilter && styles.weekDayTextActive,
+                    ]}
+                  >
+                    Todos
+                  </Text>
+                  {!effectiveWeekDayFilter ? <View style={styles.weekDayUnderline} /> : null}
+                </TouchableOpacity>
+                {upcomingDays.map((d) => {
+                  const selected = effectiveWeekDayFilter === d.key;
+                  return (
+                    <TouchableOpacity
+                      key={d.key}
+                      style={styles.weekDayBtn}
+                      onPress={() => setWeekDayFilter(d.key)}
+                      activeOpacity={0.7}
+                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${dayChipLabel(d.date)}: ${d.count} partidos`}
+                    >
+                      <Text
+                        style={[
+                          styles.weekDayText,
+                          selected && styles.weekDayTextActive,
+                        ]}
+                      >
+                        {dayChipLabel(d.date)}
+                        <Text style={styles.weekDayCount}> {d.count}</Text>
+                      </Text>
+                      {selected ? <View style={styles.weekDayUnderline} /> : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Trophy size={42} color={htzTokens.colors.outline} />
+            <Text style={styles.emptyTitle}>{STATUS_EMPTY_TITLES[st]}</Text>
+            <Text style={styles.emptySubtitle}>{STATUS_EMPTY_SUBTITLES[st]}</Text>
+            {tokenHintForSport ? (
+              <Text style={styles.emptyHint}>{tokenHintForSport}</Text>
+            ) : !hasAnyApiToken ? (
+              <Text style={styles.emptyHint}>
+                Configura tus tokens de API (PandaScore / Football-Data) para ver también partidos
+                en línea de tus favoritos.
+              </Text>
+            ) : null}
+            <View style={styles.emptyActionsRow}>
+              {(onlyFavorites || tierFilter !== 'TODOS' || regionFilter !== 'TODOS' || sportFilter !== 'TODOS') && (
+                <HtzButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<RotateCcw size={13} color={htzTokens.colors.onSurface} />}
+                  onPress={() => {
+                    setOnlyFavorites(false);
+                    setSportFilter('TODOS');
+                    setTierFilter('TODOS');
+                    setRegionFilter('TODOS');
+                  }}
+                >
+                  Limpiar filtros
+                </HtzButton>
+              )}
+              {!hasAnyApiToken && (
+                <HtzButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<Key size={13} color={htzTokens.colors.onSurface} />}
+                  onPress={() => navigateToTab('api')}
+                >
+                  Configurar APIs
+                </HtzButton>
+              )}
+              <HtzButton
+                variant="primary"
+                size="sm"
+                icon={<Compass size={14} color="#000000" />}
+                onPress={() => navigateToTab('explore')}
+              >
+                Explorar Catálogo
+              </HtzButton>
+            </View>
+          </View>
+        }
+      />
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -1592,12 +1683,15 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
               onPress={() => setFiltersPanelOpen((open) => !open)}
               activeOpacity={0.7}
               hitSlop={{ top: 4, bottom: 4, left: 0, right: 0 }}
+              accessibilityRole="button"
+              accessibilityLabel="Deportes y filtros"
+              accessibilityState={{ expanded: filtersPanelOpen }}
             >
               <SlidersHorizontal size={14} color={htzTokens.colors.primary} />
               <Text style={styles.filtersPanelTitle}>Deportes y filtros</Text>
-              {activeFiltersCount > 0 && (
+              {panelFiltersCount > 0 && (
                 <View style={styles.filterCountBadge}>
-                  <Text style={styles.filterCountText}>{activeFiltersCount}</Text>
+                  <Text style={styles.filterCountText}>{panelFiltersCount}</Text>
                 </View>
               )}
 
@@ -1645,7 +1739,39 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                   style={styles.sportsScrollView}
                   contentContainerStyle={styles.sportsScrollContent}
                 >
-                  {availableSports.map((sport) => (
+                  {availableSports.slice(0, 1).map((sport) => (
+                    <HtzSportChip
+                      key={sport.id}
+                      id={sport.id}
+                      label={sport.label}
+                      selected={sportFilter === sport.id}
+                      onPress={() => setSportFilter(sport.id)}
+                    />
+                  ))}
+
+                  <TouchableOpacity
+                    style={[styles.favChip, onlyFavorites && styles.favChipActive]}
+                    onPress={() => setOnlyFavorites((prev) => !prev)}
+                    activeOpacity={0.75}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: onlyFavorites }}
+                    accessibilityLabel="Filtrar solo favoritos"
+                  >
+                    <Star
+                      size={13}
+                      color={onlyFavorites ? htzTokens.colors.favorite : htzTokens.colors.onSurfaceVariant}
+                      fill={onlyFavorites ? htzTokens.colors.favorite : 'transparent'}
+                    />
+                    <Text
+                      style={[styles.favChipText, onlyFavorites && styles.favChipTextActive]}
+                      numberOfLines={1}
+                    >
+                      Favoritos
+                    </Text>
+                  </TouchableOpacity>
+
+                  {availableSports.slice(1).map((sport) => (
                     <HtzSportChip
                       key={sport.id}
                       id={sport.id}
@@ -1666,10 +1792,13 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                     ]}
                     onPress={() => setFilterModalVisible(true)}
                     activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Filtros de competición"
                   >
                     <SlidersHorizontal
                       size={13}
-                      color={activeFiltersCount > 0 ? '#ffffff' : htzTokens.colors.primary}
+                      color={activeFiltersCount > 0 ? htzTokens.colors.onPrimary : htzTokens.colors.primary}
                     />
                     <Text
                       style={[
@@ -1691,6 +1820,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                     style={styles.rowIconBtn}
                     onPress={() => setGamesModalVisible(true)}
                     activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                     accessibilityRole="button"
                     accessibilityLabel="Gestionar deportes y juegos"
                   >
@@ -1703,6 +1833,9 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                       style={styles.activePill}
                       onPress={() => setTierFilter('TODOS')}
                       activeOpacity={0.7}
+                      hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quitar filtro de nivel ${getTierShortLabel(tierFilter)}`}
                     >
                       <Text style={styles.activePillLabel}>Nivel: </Text>
                       <Text style={styles.activePillVal}>{getTierShortLabel(tierFilter)}</Text>
@@ -1717,6 +1850,9 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                       style={styles.activePill}
                       onPress={() => setRegionFilter('TODOS')}
                       activeOpacity={0.7}
+                      hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quitar filtro de región ${getRegionShortLabel(regionFilter)}`}
                     >
                       <Text style={styles.activePillLabel}>Región: </Text>
                       <Text style={styles.activePillVal}>{getRegionShortLabel(regionFilter)}</Text>
@@ -1730,43 +1866,68 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
             )}
           </View>
 
-          {/* Indicación sutil de lo que hay al deslizar hacia cada lado */}
-          <View style={styles.swipeHints}>
-            {leftPage ? (
-              <TouchableOpacity
-                style={styles.swipeHint}
-                onPress={() => handleSelectStatusTab(leftPage)}
-                activeOpacity={0.7}
-                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-              >
-                <ChevronLeft size={13} color={htzTokens.colors.outline} />
-                <Text style={styles.swipeHintText}>{STATUS_TAB_LABELS[leftPage]}</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.swipeHint} />
-            )}
-
-            {rightPage ? (
-              <TouchableOpacity
-                style={styles.swipeHint}
-                onPress={() => handleSelectStatusTab(rightPage)}
-                activeOpacity={0.7}
-                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-              >
-                <Text style={styles.swipeHintText}>{STATUS_TAB_LABELS[rightPage]}</Text>
-                <ChevronRight size={13} color={htzTokens.colors.outline} />
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.swipeHint} />
-            )}
+          {/* Selector claro de pestañas de estado */}
+          <View style={styles.statusTabsBar} accessibilityRole="tablist">
+            {statusPages.map((st) => {
+              const isActive = st === currentStatusTab;
+              const count = matchesByStatus[st].length;
+              const isLive = st === 'LIVE';
+              const compactStatusLabels = statusPages.length >= 3 && windowWidth < 430;
+              const tabLabel = isLive && compactStatusLabels ? 'Directo' : STATUS_TAB_LABELS[st];
+              return (
+                <TouchableOpacity
+                  key={st}
+                  style={[
+                    styles.statusTabBtn,
+                    isActive && (isLive ? styles.statusTabBtnActiveLive : styles.statusTabBtnActive),
+                  ]}
+                  onPress={() => handleSelectStatusTab(st)}
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                  accessibilityLabel={`${STATUS_TAB_LABELS[st]}${count > 0 ? `, ${count} partidos` : ''}`}
+                >
+                  {isLive && <View style={styles.statusLiveDot} />}
+                  <Text
+                    style={[
+                      styles.statusTabText,
+                      isActive && styles.statusTabTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {tabLabel}
+                  </Text>
+                  {count > 0 && (
+                    <View
+                      style={[
+                        styles.statusTabCount,
+                        isActive && (isLive ? styles.statusTabCountLive : styles.statusTabCountActive),
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statusTabCountText,
+                          isActive && styles.statusTabCountTextActive,
+                        ]}
+                      >
+                        {count}
+                      </Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* Matches List: páginas horizontales (swipe) por estado del partido */}
+          {/* Matches List: en web se renderiza solo la pestaña activa para evitar desfase del paginador */}
           {loading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color={htzTokens.colors.primary} />
               <Text style={styles.loadingText}>Cargando marcadores en vivo...</Text>
             </View>
+          ) : Platform.OS === 'web' ? (
+            <View style={styles.pagerWrap}>{renderStatusList(currentStatusTab)}</View>
           ) : (
             <View
               style={styles.pagerWrap}
@@ -1789,154 +1950,21 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
                 onScrollBeginDrag={handlePagerScrollBeginDrag}
                 onTouchStart={handlePagerTouchStart}
                 onContentSizeChange={syncPagerToActiveTab}
-                style={[styles.pagerScroll, Platform.OS === 'web' && WEB_PAGER_SNAP_STYLE]}
+                style={styles.pagerScroll}
               >
-                {statusPages.map((st) => {
-                  const pageMatches = matchesByStatus[st];
-                  return (
-                    <View
-                      key={st}
-                      style={[
-                        styles.pagerPage,
-                        { width: pageWidth },
-                        pagerHeight > 0 ? { height: pagerHeight } : null,
-                        Platform.OS === 'web' && WEB_PAGE_SNAP_STYLE,
-                      ]}
-                    >
-                      <FlatList
-                        style={styles.scoresList}
-                        contentContainerStyle={styles.scoresListContent}
-                        data={listItemsByStatus[st]}
-                        keyExtractor={scoreItemKey}
-                        renderItem={renderScoreItem}
-                        initialNumToRender={6}
-                        maxToRenderPerBatch={6}
-                        updateCellsBatchingPeriod={50}
-                        windowSize={7}
-                        nestedScrollEnabled
-                        refreshControl={
-                          <RefreshControl
-                            refreshing={refreshing}
-                            onRefresh={onRefresh}
-                            tintColor={htzTokens.colors.primary}
-                          />
-                        }
-                        ListHeaderComponent={
-                          pageMatches.length > 0 &&
-                          st === 'UPCOMING' &&
-                          upcomingDays.length >= 2 ? (
-                            <View style={styles.weekStripWrap}>
-                              <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={styles.weekStrip}
-                              >
-                                <TouchableOpacity
-                                  style={styles.weekDayBtn}
-                                  onPress={() => setWeekDayFilter(null)}
-                                  activeOpacity={0.7}
-                                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                                  accessibilityRole="button"
-                                  accessibilityLabel="Ver todos los próximos partidos"
-                                >
-                                  <Text
-                                    style={[
-                                      styles.weekDayText,
-                                      !effectiveWeekDayFilter && styles.weekDayTextActive,
-                                    ]}
-                                  >
-                                    Todos
-                                  </Text>
-                                  {!effectiveWeekDayFilter ? (
-                                    <View style={styles.weekDayUnderline} />
-                                  ) : null}
-                                </TouchableOpacity>
-                                {upcomingDays.map((d) => {
-                                  const selected = effectiveWeekDayFilter === d.key;
-                                  return (
-                                    <TouchableOpacity
-                                      key={d.key}
-                                      style={styles.weekDayBtn}
-                                      onPress={() => setWeekDayFilter(d.key)}
-                                      activeOpacity={0.7}
-                                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                                      accessibilityRole="button"
-                                      accessibilityLabel={`${dayChipLabel(d.date)}: ${d.count} partidos`}
-                                    >
-                                      <Text
-                                        style={[
-                                          styles.weekDayText,
-                                          selected && styles.weekDayTextActive,
-                                        ]}
-                                      >
-                                        {dayChipLabel(d.date)}
-                                        <Text style={styles.weekDayCount}> {d.count}</Text>
-                                      </Text>
-                                      {selected ? <View style={styles.weekDayUnderline} /> : null}
-                                    </TouchableOpacity>
-                                  );
-                                })}
-                              </ScrollView>
-                            </View>
-                          ) : null
-                        }
-                        ListEmptyComponent={
-                          <View style={styles.emptyContainer}>
-                            <Trophy size={42} color={htzTokens.colors.outline} />
-                            <Text style={styles.emptyTitle}>{STATUS_EMPTY_TITLES[st]}</Text>
-                            <Text style={styles.emptySubtitle}>
-                              {STATUS_EMPTY_SUBTITLES[st]}
-                            </Text>
-                            {tokenHintForSport ? (
-                              <Text style={styles.emptyHint}>{tokenHintForSport}</Text>
-                            ) : !hasAnyApiToken ? (
-                              <Text style={styles.emptyHint}>
-                                Configura tus tokens de API (PandaScore / Football-Data) para ver
-                                también partidos en línea de tus favoritos.
-                              </Text>
-                            ) : null}
-                            <View style={styles.emptyActionsRow}>
-                              {(tierFilter !== 'TODOS' ||
-                                regionFilter !== 'TODOS' ||
-                                sportFilter !== 'TODOS') && (
-                                <HtzButton
-                                  variant="secondary"
-                                  size="sm"
-                                  icon={<RotateCcw size={13} color={htzTokens.colors.onSurface} />}
-                                  onPress={() => {
-                                    setSportFilter('TODOS');
-                                    setTierFilter('TODOS');
-                                    setRegionFilter('TODOS');
-                                  }}
-                                >
-                                  Limpiar filtros
-                                </HtzButton>
-                              )}
-                              {!hasAnyApiToken && (
-                                <HtzButton
-                                  variant="secondary"
-                                  size="sm"
-                                  icon={<Key size={13} color={htzTokens.colors.onSurface} />}
-                                  onPress={() => navigateToTab('api')}
-                                >
-                                  Configurar APIs
-                                </HtzButton>
-                              )}
-                              <HtzButton
-                                variant="primary"
-                                size="sm"
-                                icon={<Compass size={14} color="#000000" />}
-                                onPress={() => navigateToTab('explore')}
-                              >
-                                Explorar Catálogo
-                              </HtzButton>
-                            </View>
-                          </View>
-                        }
-                      />
-                    </View>
-                  );
-                })}
+                {statusPages.map((st) => (
+                  <View
+                    key={st}
+                    pointerEvents={st === currentStatusTab ? 'auto' : 'none'}
+                    style={[
+                      styles.pagerPage,
+                      { width: pageWidth },
+                      pagerHeight > 0 ? { height: pagerHeight } : null,
+                    ]}
+                  >
+                    {renderStatusList(st)}
+                  </View>
+                ))}
               </ScrollView>
             </View>
           )}
@@ -1976,6 +2004,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
               pandaToken={watchConfig.pandaToken}
               footballToken={watchConfig.footballToken}
               enabledGames={watchConfig.enabledGames}
+              feedMatches={matches}
             />
           </View>
         )}
@@ -2003,205 +2032,12 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
             (selectedTournament || activeTab !== 'api') && styles.tabPaneHidden,
           ]}
         >
-        <ScrollView style={styles.apiScroll} contentContainerStyle={styles.apiContent}>
-          <Text style={styles.apiSectionTitle}>Configuración de Conexiones API</Text>
-          <Text style={styles.apiSectionDesc}>
-            Ingresa y verifica tus claves de API para obtener marcadores oficiales en tiempo real en la app y en tu Amazfit GTR 3.
-          </Text>
-
-          {/* PandaScore Card */}
-          <HtzCard elevated style={styles.apiCard}>
-            <View style={styles.apiHeaderRow}>
-              <Text style={styles.apiCardTitle}>PandaScore (Esports)</Text>
-              <Text style={styles.apiCardSubtitle}>LoL, CS2, Valorant, R6, Dota 2</Text>
-            </View>
-
-            <HtzInput
-              label="Token de Acceso PandaScore:"
-              value={pandaTokenDraft}
-              onChangeText={(val) => {
-                setPandaTokenDraft(val);
-                setPandaTestResult(null);
-              }}
-              placeholder="Pega aquí tu clave token de PandaScore"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              secureTextEntry={!showPandaToken}
-              rightAccessory={
-                <TouchableOpacity
-                  onPress={() => setShowPandaToken((v) => !v)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPandaToken ? 'Ocultar token de PandaScore' : 'Mostrar token de PandaScore'}
-                >
-                  {showPandaToken ? (
-                    <EyeOff size={16} color={htzTokens.colors.outline} />
-                  ) : (
-                    <Eye size={16} color={htzTokens.colors.outline} />
-                  )}
-                </TouchableOpacity>
-              }
-            />
-            <Text style={styles.apiHelp}>
-              Obtén tu clave gratuita registrándote en pandascore.co (Plan Hobbyist).
-            </Text>
-
-            <View style={styles.testRow}>
-              <HtzButton
-                variant="secondary"
-                size="sm"
-                onPress={handleTestPanda}
-                disabled={testingPanda}
-                icon={
-                  testingPanda ? (
-                    <ActivityIndicator size="small" color={htzTokens.colors.primary} />
-                  ) : (
-                    <Wifi size={14} color={htzTokens.colors.onSurface} />
-                  )
-                }
-              >
-                {testingPanda ? 'Probando...' : 'Probar Conexión'}
-              </HtzButton>
-
-              {pandaTestResult && (
-                <View
-                  style={[
-                    styles.resultBadge,
-                    pandaTestResult.success ? styles.resultSuccess : styles.resultError,
-                  ]}
-                >
-                  {pandaTestResult.success ? (
-                    <CheckCircle2 size={14} color="#a2cfae" />
-                  ) : (
-                    <AlertCircle size={14} color={htzTokens.colors.error} />
-                  )}
-                  <Text
-                    style={[
-                      styles.resultText,
-                      pandaTestResult.success ? styles.resultTextSuccess : styles.resultTextError,
-                    ]}
-                  >
-                    {pandaTestResult.message}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </HtzCard>
-
-          <View style={{ height: 16 }} />
-
-          {/* Football-Data Card */}
-          <HtzCard elevated style={styles.apiCard}>
-            <View style={styles.apiHeaderRow}>
-              <Text style={styles.apiCardTitle}>Football-Data.org (Fútbol)</Text>
-              <Text style={styles.apiCardSubtitle}>LaLiga EA Sports, Champions League, etc.</Text>
-            </View>
-
-            <HtzInput
-              label="Token Football-Data.org:"
-              value={footballTokenDraft}
-              onChangeText={(val) => {
-                setFootballTokenDraft(val);
-                setFootballTestResult(null);
-              }}
-              placeholder="Pega aquí tu X-Auth-Token de Football-Data"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              secureTextEntry={!showFootballToken}
-              rightAccessory={
-                <TouchableOpacity
-                  onPress={() => setShowFootballToken((v) => !v)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={showFootballToken ? 'Ocultar token de Football-Data' : 'Mostrar token de Football-Data'}
-                >
-                  {showFootballToken ? (
-                    <EyeOff size={16} color={htzTokens.colors.outline} />
-                  ) : (
-                    <Eye size={16} color={htzTokens.colors.outline} />
-                  )}
-                </TouchableOpacity>
-              }
-            />
-            <Text style={styles.apiHelp}>
-              Obtén tu clave gratuita en football-data.org para marcadores oficiales de fútbol.
-            </Text>
-
-            <View style={styles.testRow}>
-              <HtzButton
-                variant="secondary"
-                size="sm"
-                onPress={handleTestFootball}
-                disabled={testingFootball}
-                icon={
-                  testingFootball ? (
-                    <ActivityIndicator size="small" color={htzTokens.colors.primary} />
-                  ) : (
-                    <Wifi size={14} color={htzTokens.colors.onSurface} />
-                  )
-                }
-              >
-                {testingFootball ? 'Probando...' : 'Probar Conexión'}
-              </HtzButton>
-
-              {footballTestResult && (
-                <View
-                  style={[
-                    styles.resultBadge,
-                    footballTestResult.success ? styles.resultSuccess : styles.resultError,
-                  ]}
-                >
-                  {footballTestResult.success ? (
-                    <CheckCircle2 size={14} color="#a2cfae" />
-                  ) : (
-                    <AlertCircle size={14} color={htzTokens.colors.error} />
-                  )}
-                  <Text
-                    style={[
-                      styles.resultText,
-                      footballTestResult.success ? styles.resultTextSuccess : styles.resultTextError,
-                    ]}
-                  >
-                    {footballTestResult.message}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </HtzCard>
-
-          <View style={{ height: 24 }} />
-
-          {/* Save Button */}
-          <HtzButton
-            variant="primary"
-            size="md"
-            accessibilityLabel="Guardar y aplicar claves de API"
-            icon={<CheckCircle2 size={18} color="#FFFFFF" />}
-            onPress={async () => {
-              const nextConfig: Gtr3ConfigState = {
-                ...watchConfig,
-                pandaToken: pandaTokenDraft.trim(),
-                footballToken: footballTokenDraft.trim(),
-              };
-              configRef.current = nextConfig;
-              setWatchConfig(nextConfig);
-              setPandaTokenDraft(nextConfig.pandaToken);
-              setFootballTokenDraft(nextConfig.footballToken);
-              await storage.set('watch_config', nextConfig);
-              // Aplicar ya los tokens recién guardados sin esperar al siguiente render.
-              loadMatches(true, nextConfig);
-              showToast('Claves guardadas. Recargando partidos en vivo...');
-              navigateToTab('scores');
-            }}
-          >
-            Guardar y Aplicar Claves
-          </HtzButton>
-          <Text style={styles.appVersion}>Score Viewer Pro · v{APP_VERSION}</Text>
-        </ScrollView>
+          <MemoApiSettingsView
+            pandaToken={watchConfig.pandaToken}
+            footballToken={watchConfig.footballToken}
+            appVersion={APP_VERSION}
+            onSaveTokens={handleSaveApiTokens}
+          />
         </View>
       )}
 
@@ -2218,6 +2054,7 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
               pandaToken={watchConfig.pandaToken}
               footballToken={watchConfig.footballToken}
               favoriteTeams={watchConfig.favoriteTeams}
+              onToggleTeam={handleToggleTeam}
               onSelectMatchExternal={handleSelectMatch}
               feedMatches={matches}
             />
@@ -2227,34 +2064,42 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
 
       {/* Bottom Navigation Bar (Material 3): pill verde detrás del icono activo */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 0) }]}>
-        {BOTTOM_TABS.map(({ id, label, Icon }) => {
-          const isActive = activeTab === id;
-          return (
-            <TouchableOpacity
-              key={id}
-              style={styles.bottomTab}
-              activeOpacity={0.7}
-              onPress={() => navigateToTab(id)}
-            >
-              <View style={styles.bottomTabIndicator}>
-                {/* Fondo como capa aparte: se monta ya opaco, nunca cambia de
-                    color. Evita el bug de Android que pierde el borderRadius al
-                    pasar de fondo transparente a opaco (react-native#52415). */}
-                {isActive && <View style={styles.bottomTabIndicatorBg} />}
-                <Icon
-                  size={17}
-                  color={isActive ? htzTokens.colors.inversePrimary : htzTokens.colors.outline}
-                />
-              </View>
-              <Text
-                style={[styles.bottomTabLabel, isActive && styles.bottomTabLabelActive]}
-                numberOfLines={1}
+        <View style={styles.bottomBarInner}>
+          {BOTTOM_TABS.map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <Pressable
+                key={id}
+                android_ripple={{ color: htzTokens.colors.ripple, borderless: true }}
+                style={({ pressed }) => [
+                  styles.bottomTab,
+                  Platform.OS !== 'android' && pressed && styles.bottomTabPressed,
+                ]}
+                onPress={() => navigateToTab(id)}
+                accessibilityRole="tab"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: isActive }}
               >
-                {label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+                <View style={styles.bottomTabIndicator}>
+                  {/* Fondo como capa aparte: se monta ya opaco, nunca cambia de
+                      color. Evita el bug de Android que pierde el borderRadius al
+                      pasar de fondo transparente a opaco (react-native#52415). */}
+                  {isActive && <View style={styles.bottomTabIndicatorBg} />}
+                  <Icon
+                    size={17}
+                    color={isActive ? htzTokens.colors.inversePrimary : htzTokens.colors.outline}
+                  />
+                </View>
+                <Text
+                  style={[styles.bottomTabLabel, isActive && styles.bottomTabLabelActive]}
+                  numberOfLines={1}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {/* Toast/snackbar global: Alert.alert es un no-op en web, así que las
@@ -2278,6 +2123,9 @@ export const ScoreViewerApp: React.FC<SubAppProps> = ({ storage }) => {
           onClose={() => setSelectedMatch(null)}
           pandaToken={watchConfig.pandaToken}
           footballToken={watchConfig.footballToken}
+          favoriteTeams={watchConfig.favoriteTeams}
+          onToggleTeam={handleToggleTeam}
+          feedMatches={matches}
           onSelectTournament={handleOpenTournamentByLeague}
         />
       )}
@@ -2323,12 +2171,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: htzTokens.colors.background,
   },
-  appVersion: {
-    marginTop: 14,
-    textAlign: 'center',
-    color: htzTokens.colors.outline,
-    fontSize: 11,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2360,7 +2202,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 16,
-    height: 38,
+    paddingVertical: 6,
+    minHeight: 44,
   },
   filtersPanelTitle: {
     flex: 1,
@@ -2369,24 +2212,71 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     color: htzTokens.colors.onSurfaceVariant,
   },
-  swipeHints: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    minHeight: 26,
-    marginBottom: 6,
-  },
-  swipeHint: {
+  statusTabsBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingVertical: 3,
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingBottom: 10,
   },
-  swipeHintText: {
+  statusTabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    backgroundColor: htzTokens.colors.surface,
+    borderWidth: 1,
+    borderColor: htzTokens.colors.outlineVariant,
+    minWidth: 0,
+  },
+  statusTabBtnActive: {
+    backgroundColor: htzTokens.colors.surfaceContainerHigh,
+    borderColor: htzTokens.colors.primary,
+  },
+  statusTabBtnActiveLive: {
+    backgroundColor: htzTokens.colors.liveContainer,
+    borderColor: htzTokens.colors.liveBorder,
+  },
+  statusLiveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: htzTokens.colors.live,
+  },
+  statusTabText: {
     fontSize: 11,
     fontWeight: '600',
     color: htzTokens.colors.outline,
+  },
+  statusTabTextActive: {
+    fontWeight: '700',
+    color: htzTokens.colors.onSurface,
+  },
+  statusTabCount: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 999,
+    backgroundColor: htzTokens.colors.surfaceVariant,
+  },
+  statusTabCountActive: {
+    backgroundColor: 'rgba(74, 124, 89, 0.35)',
+  },
+  statusTabCountLive: {
+    backgroundColor: htzTokens.colors.liveContainer,
+  },
+  statusTabCountText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: htzTokens.colors.outline,
+    fontVariant: ['tabular-nums'],
+  },
+  statusTabCountTextActive: {
+    color: htzTokens.colors.onSurface,
   },
   pagerWrap: {
     flex: 1,
@@ -2398,13 +2288,18 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
     width: '100%',
     alignSelf: 'stretch',
     backgroundColor: htzTokens.colors.surfaceContainer,
     borderTopWidth: 1,
     borderTopColor: htzTokens.colors.surfaceVariant,
+  },
+  bottomBarInner: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
   },
   bottomTab: {
     flex: 1,
@@ -2415,6 +2310,9 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     paddingHorizontal: 2,
     gap: 3,
+  },
+  bottomTabPressed: {
+    opacity: 0.72,
   },
   bottomTabIndicator: {
     width: 56,
@@ -2602,12 +2500,38 @@ const styles = StyleSheet.create({
     backgroundColor: htzTokens.colors.outlineVariant,
     marginHorizontal: 3,
   },
+  favChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    minHeight: 32,
+    borderRadius: htzTokens.radius.full,
+    backgroundColor: htzTokens.colors.surfaceContainerHigh,
+    borderWidth: 1,
+    borderColor: htzTokens.colors.outlineVariant,
+  },
+  favChipActive: {
+    backgroundColor: htzTokens.colors.favoriteContainer,
+    borderColor: htzTokens.colors.favoriteBorder,
+  },
+  favChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: htzTokens.colors.onSurfaceVariant,
+  },
+  favChipTextActive: {
+    color: htzTokens.colors.favorite,
+    fontWeight: '700',
+  },
   filterTriggerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 11,
-    height: 30,
+    paddingVertical: 5,
+    minHeight: 32,
     borderRadius: htzTokens.radius.full,
     backgroundColor: htzTokens.colors.surfaceVariant,
     borderWidth: 1,
@@ -2655,7 +2579,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingLeft: 10,
     paddingRight: 6,
-    height: 30,
+    paddingVertical: 4,
+    minHeight: 30,
     borderRadius: htzTokens.radius.full,
     backgroundColor: 'rgba(74, 124, 89, 0.15)',
     borderWidth: 1,
@@ -2715,78 +2640,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: 24,
     marginTop: 8,
-  },
-  apiScroll: {
-    flex: 1,
-  },
-  apiContent: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  apiSectionTitle: {
-    color: htzTokens.colors.onSurface,
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  apiSectionDesc: {
-    color: htzTokens.colors.onSurfaceVariant,
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 16,
-  },
-  apiCard: {
-    padding: 16,
-  },
-  apiHeaderRow: {
-    marginBottom: 12,
-  },
-  apiCardTitle: {
-    color: htzTokens.colors.onSurface,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  apiCardSubtitle: {
-    color: htzTokens.colors.outline,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  apiHelp: {
-    color: htzTokens.colors.outline,
-    fontSize: 11,
-    marginTop: 6,
-    marginBottom: 12,
-  },
-  testRow: {
-    marginTop: 4,
-    gap: 8,
-  },
-  resultBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  resultSuccess: {
-    backgroundColor: 'rgba(74, 124, 89, 0.2)',
-    borderColor: 'rgba(74, 124, 89, 0.5)',
-  },
-  resultError: {
-    backgroundColor: 'rgba(255, 180, 171, 0.15)',
-    borderColor: 'rgba(255, 180, 171, 0.4)',
-  },
-  resultText: {
-    fontSize: 12,
-    fontWeight: '600',
-    flex: 1,
-  },
-  resultTextSuccess: {
-    color: '#a2cfae',
-  },
-  resultTextError: {
-    color: htzTokens.colors.error,
   },
 });

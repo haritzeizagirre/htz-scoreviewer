@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Image, Pressable, Platform } from 'react-native';
 import Star from 'lucide-react-native/icons/star';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import { Match, MatchTeam } from '../services/types';
@@ -20,6 +20,8 @@ interface MatchRowProps {
   isLast?: boolean;
   /** Muestra el logo del juego/deporte (útil cuando el grupo mezcla competiciones). */
   showGame?: boolean;
+  /** Nombre compacto del torneo mostrado encima de los equipos (sección Favoritos). */
+  leagueLabel?: string;
 }
 
 /** Etiqueta compacta del momento de juego para partidos en directo. */
@@ -34,9 +36,10 @@ const TeamLine: React.FC<{
   team: MatchTeam;
   score: number | string | null;
   winning: boolean;
+  losing?: boolean;
   /** Rondas del mapa en curso (Valorant / CS2 / R6). */
   roundScore?: number | string;
-}> = ({ team, score, winning, roundScore }) => {
+}> = ({ team, score, winning, losing = false, roundScore }) => {
   const [imgError, setImgError] = useState(false);
   const hasLogo = Boolean(team.logo) && !imgError;
   const hasRoundScore = roundScore !== undefined && roundScore !== null && roundScore !== '';
@@ -58,10 +61,21 @@ const TeamLine: React.FC<{
       </View>
 
       <View style={styles.teamNameWrap}>
-        {team.isFav && <Star size={11} color="#FBBF24" fill="#FBBF24" style={styles.teamFav} />}
+        {team.isFav && (
+          <Star
+            size={11}
+            color={htzTokens.colors.favorite}
+            fill={htzTokens.colors.favorite}
+            style={styles.teamFav}
+          />
+        )}
         <MarqueeText
           text={team.name}
-          textStyle={[styles.teamName, winning && styles.winningTeam]}
+          textStyle={[
+            styles.teamName,
+            winning && styles.winningTeam,
+            losing && styles.losingTeam,
+          ]}
           containerStyle={styles.teamNameMarquee}
         />
       </View>
@@ -88,6 +102,7 @@ export const MatchRow: React.FC<MatchRowProps> = ({
   onPress,
   isLast = false,
   showGame = false,
+  leagueLabel,
 }) => {
   const schedule = formatMatchSchedule(match.startTimeIso, match.status, match.timeInfo);
 
@@ -120,10 +135,16 @@ export const MatchRow: React.FC<MatchRowProps> = ({
       : '';
 
   return (
-    <TouchableOpacity
-      style={[styles.row, !isLast && styles.rowDivider]}
+    <Pressable
+      android_ripple={{ color: htzTokens.colors.ripple }}
+      style={({ pressed }) => [
+        styles.row,
+        !isLast && styles.rowDivider,
+        Platform.OS !== 'android' && pressed && styles.rowPressed,
+      ]}
       onPress={onPress}
-      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={`${match.teamA.name} contra ${match.teamB.name}, ${match.league}`}
     >
       <View style={styles.timeCol}>
         <View style={styles.timeRow}>
@@ -146,22 +167,29 @@ export const MatchRow: React.FC<MatchRowProps> = ({
       )}
 
       <View style={styles.teamsCol}>
+        {leagueLabel ? (
+          <Text style={styles.leagueSubLabel} numberOfLines={1}>
+            {leagueLabel}
+          </Text>
+        ) : null}
         <TeamLine
           team={match.teamA}
           score={isUpcoming ? null : match.teamA.score}
           winning={isAWinning}
+          losing={isBWinning}
           roundScore={liveRoundScoreA}
         />
         <TeamLine
           team={match.teamB}
           score={isUpcoming ? null : match.teamB.score}
           winning={isBWinning}
+          losing={isAWinning}
           roundScore={liveRoundScoreB}
         />
       </View>
 
       <ChevronRight size={16} color={htzTokens.colors.outlineVariant} />
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
@@ -169,13 +197,17 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    minHeight: 58,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
     gap: 10,
+  },
+  rowPressed: {
+    opacity: 0.72,
   },
   rowDivider: {
     borderBottomWidth: 1,
-    borderBottomColor: htzTokens.colors.surfaceVariant,
+    borderBottomColor: htzTokens.colors.outlineVariant,
   },
   timeCol: {
     width: 62,
@@ -196,12 +228,13 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: htzTokens.colors.error,
+    backgroundColor: htzTokens.colors.live,
   },
   timeText: {
     fontSize: 13,
     fontWeight: '700',
     color: htzTokens.colors.onSurfaceVariant,
+    fontVariant: ['tabular-nums'],
   },
   timeDayText: {
     fontSize: 10,
@@ -209,17 +242,13 @@ const styles = StyleSheet.create({
     color: htzTokens.colors.outline,
   },
   liveTimeText: {
-    color: htzTokens.colors.error,
+    color: htzTokens.colors.live,
     fontWeight: '800',
     fontSize: 11,
   },
   gameBadge: {
     width: 24,
     height: 24,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -227,7 +256,13 @@ const styles = StyleSheet.create({
   teamsCol: {
     flex: 1,
     minWidth: 0,
-    gap: 5,
+    gap: 4,
+  },
+  leagueSubLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: htzTokens.colors.outline,
+    marginBottom: 1,
   },
   teamLine: {
     flexDirection: 'row',
@@ -254,7 +289,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   fallbackText: {
-    color: '#CBD5E1',
+    color: htzTokens.colors.onSurfaceVariant,
     fontSize: 8,
     fontWeight: '800',
   },
@@ -272,39 +307,45 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   teamName: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '600',
     color: htzTokens.colors.onSurface,
   },
   winningTeam: {
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: htzTokens.colors.onPrimary,
+  },
+  losingTeam: {
+    fontWeight: '500',
+    color: htzTokens.colors.onSurfaceVariant,
   },
   scoreWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginLeft: 8,
   },
   liveRoundBadge: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#EF4444',
+    backgroundColor: htzTokens.colors.liveContainer,
+    minWidth: 22,
     paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    alignItems: 'center',
   },
   liveRoundBadgeText: {
-    color: '#EF4444',
+    color: htzTokens.colors.live,
     fontSize: 11,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   score: {
-    minWidth: 22,
+    minWidth: 20,
     textAlign: 'right',
     fontSize: 16,
     fontWeight: '700',
     color: htzTokens.colors.onSurfaceVariant,
+    fontVariant: ['tabular-nums'],
   },
   winningScore: {
     color: htzTokens.colors.inversePrimary,

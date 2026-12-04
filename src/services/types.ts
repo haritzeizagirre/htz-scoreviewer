@@ -404,6 +404,16 @@ export interface TeamCatalogItem {
   location?: string;
 }
 
+export interface TeamProfileData {
+  matches: Match[];
+  players: PlayerInfo[];
+  venue?: string;
+  coach?: string;
+  founded?: number;
+  country?: string;
+  rosterSource?: 'api' | 'match' | 'catalog';
+}
+
 export interface VlrPlayerStats {
   name: string;
   teamTag?: string;

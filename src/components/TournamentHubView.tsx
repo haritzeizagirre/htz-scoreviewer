@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Image,
   TextInput,
+  Platform,
 } from 'react-native';
 import Trophy from 'lucide-react-native/icons/trophy';
 import Search from 'lucide-react-native/icons/search';
@@ -61,6 +62,7 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<'TODOS' | TournamentTier>('TODOS');
   const [regionFilter, setRegionFilter] = useState<'TODOS' | MatchRegion>('TODOS');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
 
   // Búsqueda online (mismo comportamiento que en Explorar)
   const [searchingOnline, setSearchingOnline] = useState(false);
@@ -177,87 +179,90 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
     const isFav = ScoreService.isTournamentItemFavorite(item, favoriteTournaments);
 
     return (
-      <TouchableOpacity
-        key={item.id}
-        style={styles.cardTouchable}
-        activeOpacity={0.7}
-        onPress={() => onSelectTournament(item)}
-      >
+      <View key={item.id} style={styles.cardTouchable}>
         <HtzCard style={styles.card}>
           <View style={styles.cardContent}>
-            {/* Logo */}
-            <View style={styles.logoBox}>
-              <TournamentLogo
-                logo={item.logo}
-                game={item.game}
-                tier={item.tier}
-                size={42}
-                name={item.name}
-              />
-            </View>
-
-            {/* Info */}
-            <View style={styles.infoCol}>
-              <View style={styles.titleRow}>
-                <MarqueeText
-                  text={item.name}
-                  textStyle={styles.tournamentName}
-                  containerStyle={styles.tournamentNameWrap}
+            <TouchableOpacity
+              style={styles.cardMainPress}
+              activeOpacity={0.7}
+              onPress={() => onSelectTournament(item)}
+              accessibilityRole="button"
+              accessibilityLabel={`Abrir torneo ${item.name}`}
+            >
+              {/* Logo */}
+              <View style={styles.logoBox}>
+                <TournamentLogo
+                  logo={item.logo}
+                  game={item.game}
+                  tier={item.tier}
+                  size={42}
+                  name={item.name}
                 />
-                {item.shortName && item.shortName !== item.name && (
-                  <Text style={styles.shortNameText}>({item.shortName})</Text>
-                )}
               </View>
 
-              {item.description ? (
-                <MarqueeText text={item.description} textStyle={styles.descText} />
-              ) : null}
-
-              {/* Badges */}
-              <View style={styles.cardBadges}>
-                <View style={styles.gameBadge}>
-                  <Text style={styles.gameBadgeText}>{item.game}</Text>
+              {/* Info */}
+              <View style={styles.infoCol}>
+                <View style={styles.titleRow}>
+                  <MarqueeText
+                    text={item.name}
+                    textStyle={styles.tournamentName}
+                    containerStyle={styles.tournamentNameWrap}
+                  />
+                  {item.shortName && item.shortName !== item.name && (
+                    <Text style={styles.shortNameText}>({item.shortName})</Text>
+                  )}
                 </View>
 
-                <View
-                  style={[
-                    styles.tierBadge,
-                    item.tier === 'S'
-                      ? styles.tierBadgeS
-                      : item.tier === 'A'
-                      ? styles.tierBadgeA
-                      : styles.tierBadgeOther,
-                  ]}
-                >
-                  <Text
+                {item.description ? (
+                  <MarqueeText text={item.description} textStyle={styles.descText} />
+                ) : null}
+
+                {/* Badges */}
+                <View style={styles.cardBadges}>
+                  <View style={styles.gameBadge}>
+                    <Text style={styles.gameBadgeText}>{item.game}</Text>
+                  </View>
+
+                  <View
                     style={[
-                      styles.tierBadgeText,
+                      styles.tierBadge,
                       item.tier === 'S'
-                        ? styles.tierTextS
+                        ? styles.tierBadgeS
                         : item.tier === 'A'
-                        ? styles.tierTextA
-                        : styles.tierTextOther,
+                        ? styles.tierBadgeA
+                        : styles.tierBadgeOther,
                     ]}
                   >
-                    {item.tier === 'S' ? '⭐ TIER S' : `TIER ${item.tier}`}
-                  </Text>
-                </View>
-
-                <View style={styles.regionBadge}>
-                  <Globe size={9} color={htzTokens.colors.outline} />
-                  <Text style={styles.regionBadgeText}>{item.region}</Text>
-                </View>
-
-                {item.season ? (
-                  <View style={styles.seasonBadge}>
-                    <Calendar size={9} color={htzTokens.colors.outline} />
-                    <Text style={styles.seasonBadgeText}>{item.season}</Text>
+                    <Text
+                      style={[
+                        styles.tierBadgeText,
+                        item.tier === 'S'
+                          ? styles.tierTextS
+                          : item.tier === 'A'
+                          ? styles.tierTextA
+                          : styles.tierTextOther,
+                      ]}
+                    >
+                      {item.tier === 'S' ? 'TIER S' : `TIER ${item.tier}`}
+                    </Text>
                   </View>
-                ) : null}
-              </View>
-            </View>
 
-            {/* Actions: Favorite Star & Chevron */}
+                  <View style={styles.regionBadge}>
+                    <Globe size={9} color={htzTokens.colors.outline} />
+                    <Text style={styles.regionBadgeText}>{item.region}</Text>
+                  </View>
+
+                  {item.season ? (
+                    <View style={styles.seasonBadge}>
+                      <Calendar size={9} color={htzTokens.colors.outline} />
+                      <Text style={styles.seasonBadgeText}>{item.season}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            </TouchableOpacity>
+
+            {/* Actions: Favorite Star & Chevron (sibling buttons to avoid nested <button> on web) */}
             <View style={styles.cardRightCol}>
               <TouchableOpacity
                 style={styles.favBtn}
@@ -275,15 +280,15 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
                 {isFav && <View style={styles.favBtnBg} />}
                 <Star
                   size={16}
-                  color={isFav ? '#FBBF24' : htzTokens.colors.outline}
-                  fill={isFav ? '#FBBF24' : 'transparent'}
+                  color={isFav ? htzTokens.colors.favorite : htzTokens.colors.outline}
+                  fill={isFav ? htzTokens.colors.favorite : 'transparent'}
                 />
               </TouchableOpacity>
               <ChevronRight size={18} color={htzTokens.colors.outline} />
             </View>
           </View>
         </HtzCard>
-      </TouchableOpacity>
+      </View>
     );
   };
 
@@ -291,13 +296,18 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
     <View style={styles.container}>
       {/* Search Input Bar */}
       <View style={styles.searchSection}>
-        <View style={styles.searchBar}>
+        <View style={[styles.searchBar, isSearchFocused && styles.searchBarFocused]}>
           <Search size={16} color={htzTokens.colors.primary} />
           <TextInput
-            style={styles.searchInput}
+            style={[
+              styles.searchInput,
+              Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+            ]}
             placeholder="Buscar torneo (Champions, LaLiga, VCT, LEC, Major...)"
             placeholderTextColor={htzTokens.colors.outline}
             value={searchQuery}
+            onFocus={() => setIsSearchFocused(true)}
+            onBlur={() => setIsSearchFocused(false)}
             onChangeText={(txt) => {
               setSearchQuery(txt);
               if (onlineTournaments.length > 0 || onlineSearchStatus !== 'idle') {
@@ -348,6 +358,7 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
         style={styles.mainScroll}
         contentContainerStyle={styles.mainScrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Búsqueda online (misma que en Explorar) */}
         <OnlineSearchBanner
@@ -362,7 +373,7 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
         {favTournaments.length > 0 && !searchQuery.trim() && (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
-              <Star size={14} color="#FBBF24" fill="#FBBF24" />
+              <Star size={14} color={htzTokens.colors.favorite} fill={htzTokens.colors.favorite} />
               <Text style={styles.sectionTitle}>Tus Torneos Favoritos</Text>
               <Text style={styles.sectionCount}>({favTournaments.length})</Text>
             </View>
@@ -376,7 +387,7 @@ export const TournamentHubView: React.FC<TournamentHubViewProps> = ({
         {tierSTournaments.length > 0 && !searchQuery.trim() && tierFilter === 'TODOS' && (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
-              <Flame size={14} color="#FBBF24" />
+              <Flame size={14} color={htzTokens.colors.favorite} />
               <Text style={styles.sectionTitle}>Grandes Competiciones Élite (Tier S)</Text>
               <Text style={styles.sectionCount}>({tierSTournaments.length})</Text>
             </View>
@@ -444,6 +455,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: htzTokens.colors.outline,
   },
+  searchBarFocused: {
+    borderColor: htzTokens.colors.primary,
+  },
   searchInput: {
     flex: 1,
     color: htzTokens.colors.onSurface,
@@ -500,6 +514,12 @@ const styles = StyleSheet.create({
   cardContent: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  cardMainPress: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 0,
   },
   logoBox: {
     width: 44,
@@ -583,7 +603,7 @@ const styles = StyleSheet.create({
     fontSize: 8,
     fontWeight: '800',
   },
-  tierTextS: { color: '#FBBF24' },
+  tierTextS: { color: htzTokens.colors.favorite },
   tierTextA: { color: htzTokens.colors.inversePrimary },
   tierTextOther: { color: htzTokens.colors.outline },
   regionBadge: {

@@ -31,8 +31,14 @@ import {
   TournamentStage,
   Match,
   BracketMatch,
+  TeamCatalogItem,
 } from '../services/types';
 import { TournamentService } from '../services/tournamentService';
+import {
+  GENERIC_TOURNAMENT_TOKENS,
+  includesWholeWord,
+  normalizeAscii,
+} from '../services/tournamentMatcher';
 import { TournamentStandingsTable } from './TournamentStandingsTable';
 import { TournamentBracketView } from './TournamentBracketView';
 import { TournamentStageView } from './TournamentStageView';
@@ -52,6 +58,7 @@ interface TournamentDetailViewProps {
   pandaToken?: string;
   footballToken?: string;
   favoriteTeams?: string[];
+  onToggleTeam?: (team: TeamCatalogItem | string) => void;
   onSelectMatchExternal?: (m: Match) => void;
   /**
    * Partidos ya cargados por el feed principal (favoritos, directos, próximos).
@@ -90,13 +97,14 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
   pandaToken,
   footballToken,
   favoriteTeams = [],
+  onToggleTeam,
   onSelectMatchExternal,
   feedMatches = [],
 }) => {
   const [detail, setDetail] = useState<TournamentFullDetail>(() =>
     TournamentService.getMasterSeed(tournament)
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   // Pestaña elegida por el usuario: si deja de existir tras una recarga, se
   // vuelve automáticamente a la pestaña por defecto (sin efectos de estado).
@@ -128,12 +136,16 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
     };
     const belongsToTournament = (m: Match) => {
       if (m.game !== detail.game) return false;
-      // No mezclar ediciones: si el torneo abierto declara un año (p. ej. 2026)
-      // y el partido declara SOLO otro año (2025), no pertenece a esta edición.
+      // No mezclar ediciones pasadas cuando el torneo fija explícitamente un año
+      // (p. ej. nombre con año o serie fijada) o en resultados ya terminados; los
+      // partidos LIVE/UPCOMING de la temporada entrante (p. ej. VCT 2027) no se descartan.
+      const explicitYear =
+        /\b20\d{2}\b/.test(tournament.name || '') || tournament.pinnedSeriesId !== undefined;
       const seasonText = `${tournament.season || ''} ${detail.season || ''}`;
       const seasonYears: string[] = seasonText.match(/\b20\d{2}\b/g) || [];
-      if (seasonYears.length > 0) {
-        const matchYears: string[] = `${m.league} ${m.details?.tournamentStage || ''}`.match(/\b20\d{2}\b/g) || [];
+      if (seasonYears.length > 0 && (m.status === 'FINISHED' || explicitYear)) {
+        const matchYears: string[] =
+          `${m.league} ${m.details?.tournamentStage || ''}`.match(/\b20\d{2}\b/g) || [];
         if (matchYears.length > 0 && !matchYears.some((y) => seasonYears.includes(y))) {
           return false;
         }
@@ -141,13 +153,17 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
       if (m.masterTournamentId) {
         return m.masterTournamentId === tournament.id || m.masterTournamentId === detail.id;
       }
-      // Torneos dinámicos sin ID maestro: coincidencia por nombre de competición.
-      const league = norm(m.league);
-      const tName = norm(tournament.name);
-      const tShort = norm(tournament.shortName);
+      // Torneos dinámicos sin ID maestro: coincidencia por palabra completa (no genérica).
+      const leagueNorm = normalizeAscii(m.league);
+      const tNameNorm = normalizeAscii(tournament.name);
+      const tShortNorm = normalizeAscii(tournament.shortName);
       return (
-        (tName.length >= 5 && league.includes(tName)) ||
-        (tShort.length >= 5 && league.includes(tShort))
+        (tNameNorm.length >= 5 &&
+          !GENERIC_TOURNAMENT_TOKENS.has(tNameNorm) &&
+          includesWholeWord(leagueNorm, tNameNorm, 5)) ||
+        (tShortNorm.length >= 5 &&
+          !GENERIC_TOURNAMENT_TOKENS.has(tShortNorm) &&
+          includesWholeWord(leagueNorm, tShortNorm, 5))
       );
     };
 
@@ -164,7 +180,7 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
       }
     }
     return result;
-  }, [detail.matches, detail.id, detail.game, detail.season, tournament.id, tournament.name, tournament.shortName, tournament.season, feedMatches]);
+  }, [detail.matches, detail.id, detail.game, detail.season, tournament.id, tournament.name, tournament.shortName, tournament.season, tournament.pinnedSeriesId, feedMatches]);
 
   const stages = React.useMemo(() => detail.stages || [], [detail.stages]);
   const hasStages = stages.length > 0;
@@ -522,12 +538,12 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
         {/* Aviso de contenido de ejemplo: sin datos sincronizados de las APIs, el
             cuadro/clasificación/partidos pueden ser una proyección estática del
             catálogo y no coincidir con la realidad. */}
-        {detail.dataSource === 'seed' && (
+        {!loading && detail.dataSource === 'seed' && (
           <View style={styles.seedBanner}>
             <Info size={14} color={htzTokens.colors.outline} />
             <Text style={styles.seedBannerText}>
-              Datos de ejemplo: el cuadro, la clasificación y los partidos pueden no
-              coincidir con la realidad. Configura tus APIs para datos oficiales.
+              Sin datos en directo disponibles ahora mismo para esta competición. Configura tus
+              APIs o desliza para reintentar.
             </Text>
           </View>
         )}
@@ -554,10 +570,17 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
 
         {/* TAB 1: CLASIFICACIÓN (torneos sin fases internas) */}
         {!hasStages && activeSubTab === 'standings' && (
-          <TournamentStandingsTable
-            standings={detail.standings || []}
-            game={detail.game}
-          />
+          loading && (!detail.standings || detail.standings.length === 0) ? (
+            <HtzCard style={styles.emptyCard}>
+              <ActivityIndicator size="small" color={htzTokens.colors.primary} />
+              <Text style={styles.emptyTitle}>Cargando datos oficiales...</Text>
+            </HtzCard>
+          ) : (
+            <TournamentStandingsTable
+              standings={detail.standings || []}
+              game={detail.game}
+            />
+          )
         )}
 
         {/* TAB 2: BRACKETS / CUADRO (torneos sin fases internas) */}
@@ -570,10 +593,17 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
 
         {/* TAB 3: EQUIPOS Y ROSTERS */}
         {activeSubTab === 'teams' && (
-          <TournamentTeamsView
-            participants={detail.participants || []}
-            game={detail.game}
-          />
+          loading && (!detail.participants || detail.participants.length === 0) ? (
+            <HtzCard style={styles.emptyCard}>
+              <ActivityIndicator size="small" color={htzTokens.colors.primary} />
+              <Text style={styles.emptyTitle}>Cargando datos oficiales...</Text>
+            </HtzCard>
+          ) : (
+            <TournamentTeamsView
+              participants={detail.participants || []}
+              game={detail.game}
+            />
+          )
         )}
 
         {/* TAB 4: PARTIDOS Y CALENDARIO */}
@@ -641,6 +671,11 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
                   </View>
                 )}
               </View>
+            ) : loading ? (
+              <HtzCard style={styles.emptyCard}>
+                <ActivityIndicator size="small" color={htzTokens.colors.primary} />
+                <Text style={styles.emptyTitle}>Cargando datos oficiales...</Text>
+              </HtzCard>
             ) : (
               <HtzCard style={styles.emptyCard}>
                 <Calendar size={28} color={htzTokens.colors.outline} />
@@ -721,6 +756,9 @@ export const TournamentDetailView: React.FC<TournamentDetailViewProps> = ({
           onClose={() => setSelectedMatch(null)}
           pandaToken={pandaToken}
           footballToken={footballToken}
+          favoriteTeams={favoriteTeams}
+          onToggleTeam={onToggleTeam}
+          feedMatches={displayedMatches}
         />
       )}
     </View>

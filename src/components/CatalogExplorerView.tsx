@@ -4,10 +4,12 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   Image,
   BackHandler,
   TextInput,
+  Platform,
 } from 'react-native';
 import Search from 'lucide-react-native/icons/search';
 import X from 'lucide-react-native/icons/x';
@@ -30,6 +32,7 @@ import {
   Match,
 } from '../services/types';
 import { ScoreService, isGameCategoryEnabled, MASTER_TEAMS } from '../services/scoreService';
+import { groupFavoriteTournaments } from '../services/notificationEngine';
 import { TournamentDetailModal } from './TournamentDetailModal';
 import { TournamentLogo } from './TournamentLogo';
 import { MarqueeText } from './MarqueeText';
@@ -53,6 +56,7 @@ interface CatalogExplorerViewProps {
   pandaToken?: string;
   footballToken?: string;
   enabledGames?: Record<string, boolean>;
+  feedMatches?: Match[];
 }
 
 const SPORT_CHIPS: { id: 'TODOS' | SportCategory; label: string }[] = [
@@ -89,6 +93,7 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
   pandaToken,
   footballToken,
   enabledGames,
+  feedMatches = [],
 }) => {
   const [activeCatalogTab, setActiveCatalogTab] = useState<'tournaments' | 'teams'>('tournaments');
   const [searchQuery, setSearchQuery] = useState('');
@@ -96,6 +101,7 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
   const [tierFilter, setTierFilter] = useState<'TODOS' | TournamentTier>('TODOS');
   const [regionFilter, setRegionFilter] = useState<'TODOS' | MatchRegion>('TODOS');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   // Gestor de favoritos guardados (lista las cadenas tal cual para poder quitar
   // cualquier dato heredado aunque no exista en el catálogo).
   const [showFavManager, setShowFavManager] = useState(false);
@@ -116,32 +122,8 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
   // Tournament drilldown modal state
   const [selectedTournament, setSelectedTournament] = useState<TournamentItem | null>(null);
 
-  // Ficha de equipo: los partidos se cargan al abrirla (desde el propio handler,
-  // para no hacer setState síncrono dentro de un efecto).
+  // Ficha de equipo: la propia `TeamDetailView` hidrata partidos y plantilla.
   const [selectedTeam, setSelectedTeam] = useState<TeamCatalogItem | null>(null);
-  const [teamMatches, setTeamMatches] = useState<Match[]>([]);
-  const [teamMatchesLoading, setTeamMatchesLoading] = useState(false);
-  const teamRequestSeqRef = React.useRef(0);
-
-  const handleOpenTeam = async (team: TeamCatalogItem) => {
-    const requestSeq = ++teamRequestSeqRef.current;
-    setSelectedTeam(team);
-    setTeamMatches([]);
-    setTeamMatchesLoading(true);
-    try {
-      const res = await ScoreService.fetchTeamMatches(team, { pandaToken, footballToken });
-      if (requestSeq !== teamRequestSeqRef.current) return;
-      setTeamMatches(res);
-    } catch (err) {
-      if (requestSeq !== teamRequestSeqRef.current) return;
-      console.warn('Error cargando partidos del equipo:', err);
-      setTeamMatches([]);
-    } finally {
-      if (requestSeq === teamRequestSeqRef.current) {
-        setTeamMatchesLoading(false);
-      }
-    }
-  };
 
   // Interceptar botón atrás de Android para cerrar el modal de detalle del torneo
   React.useEffect(() => {
@@ -273,8 +255,13 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
     });
   }, [activeCatalogTab, favoriteTeams, searchQuery]);
 
-  // Cadenas de favoritos tal cual están guardadas (para el gestor).
-  const rawFavorites = activeCatalogTab === 'tournaments' ? favoriteTournaments : favoriteTeams;
+  // Agrupa los favoritos de torneos (por ID canónico) para no mostrar duplicados.
+  const savedTournamentGroups = useMemo(
+    () => groupFavoriteTournaments(favoriteTournaments),
+    [favoriteTournaments]
+  );
+  const savedCount =
+    activeCatalogTab === 'tournaments' ? savedTournamentGroups.length : favoriteTeams.length;
 
   // Búsqueda en APIs remotas bajo demanda
   const handleSearchOnline = async () => {
@@ -345,10 +332,13 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
     <View style={styles.container}>
       {/* Buscador Principal */}
       <View style={styles.searchSection}>
-        <View style={styles.searchBar}>
+        <View style={[styles.searchBar, isSearchFocused && styles.searchBarFocused]}>
           <Search size={18} color={htzTokens.colors.primary} />
           <TextInput
-            style={styles.searchInput}
+            style={[
+              styles.searchInput,
+              Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+            ]}
             placeholder={
               activeCatalogTab === 'tournaments'
                 ? 'Buscar torneo (ej. Champions, VCT, LaLiga, LEC...)'
@@ -356,6 +346,8 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
             }
             placeholderTextColor={htzTokens.colors.outline}
             value={searchQuery}
+            onFocus={() => setIsSearchFocused(true)}
+            onBlur={() => setIsSearchFocused(false)}
             onChangeText={(txt) => {
               setSearchQuery(txt);
               if (onlineTournaments.length > 0) setOnlineTournaments([]);
@@ -394,7 +386,7 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
         />
       </View>
 
-      {/* Barra de Filtros Rápidos */}
+      {/* Barra de Filtros Rápidos en 2 filas compactas */}
       <View style={styles.filtersWrapper}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
           {/* Toggle Solo Favoritos */}
@@ -414,17 +406,23 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
               onPress={() => setSportFilter(chip.id)}
             />
           ))}
+        </ScrollView>
 
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
           {/* Tiers (solo en torneos) */}
-          {activeCatalogTab === 'tournaments' &&
-            TIER_CHIPS.map((chip) => (
-              <HtzChip
-                key={chip.id}
-                label={chip.label}
-                selected={tierFilter === chip.id}
-                onPress={() => setTierFilter(chip.id)}
-              />
-            ))}
+          {activeCatalogTab === 'tournaments' && (
+            <>
+              {TIER_CHIPS.map((chip) => (
+                <HtzChip
+                  key={chip.id}
+                  label={chip.label}
+                  selected={tierFilter === chip.id}
+                  onPress={() => setTierFilter(chip.id)}
+                />
+              ))}
+              <View style={styles.filterDivider} />
+            </>
+          )}
 
           {/* Regiones */}
           {REGION_CHIPS.map((chip) => (
@@ -452,7 +450,7 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
           <SlidersHorizontal size={14} color={htzTokens.colors.primary} />
           <Text style={styles.favManagerTitle}>
             {activeCatalogTab === 'tournaments' ? 'Torneos' : 'Equipos'} favoritos guardados (
-            {rawFavorites.length})
+            {savedCount})
           </Text>
           {showFavManager ? (
             <ChevronUp size={15} color={htzTokens.colors.outline} />
@@ -461,21 +459,35 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
           )}
         </TouchableOpacity>
         {showFavManager &&
-          (rawFavorites.length === 0 ? (
+          (savedCount === 0 ? (
             <Text style={styles.favManagerEmpty}>No hay favoritos guardados.</Text>
+          ) : activeCatalogTab === 'tournaments' ? (
+            <View style={styles.favChipsWrap}>
+              {savedTournamentGroups.map((group) => (
+                <View key={group.key} style={styles.favChip}>
+                  <Text style={styles.favChipText} numberOfLines={1}>
+                    {group.label}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => onToggleTournament(group.members[0])}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Quitar ${group.label} de favoritos`}
+                  >
+                    <X size={12} color={htzTokens.colors.outline} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
           ) : (
             <View style={styles.favChipsWrap}>
-              {rawFavorites.map((fav) => (
+              {favoriteTeams.map((fav) => (
                 <View key={fav} style={styles.favChip}>
                   <Text style={styles.favChipText} numberOfLines={1}>
                     {fav}
                   </Text>
                   <TouchableOpacity
-                    onPress={() =>
-                      activeCatalogTab === 'tournaments'
-                        ? onToggleTournament(fav)
-                        : onToggleTeam(fav)
-                    }
+                    onPress={() => onToggleTeam(fav)}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     accessibilityRole="button"
                     accessibilityLabel={`Quitar ${fav} de favoritos`}
@@ -488,219 +500,242 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
           ))}
       </View>
 
-      {/* Lista de Resultados */}
-      <ScrollView style={styles.resultsList} showsVerticalScrollIndicator={false}>
-        {/* Banner de Búsqueda Online + estado de la última consulta */}
-        <OnlineSearchBanner
-          query={searchQuery}
-          searching={searchingOnline}
-          status={onlineSearchStatus}
-          count={onlineSearchCount}
-          onPress={handleSearchOnline}
-        />
+      {/* Lista de Resultados virtualizada con FlatList */}
+      {activeCatalogTab === 'tournaments' ? (
+        <FlatList
+          key="catalog-tournaments"
+          style={styles.resultsList}
+          contentContainerStyle={styles.resultsListContent}
+          data={displayedTournaments}
+          keyExtractor={(item) => item.id}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            <OnlineSearchBanner
+              query={searchQuery}
+              searching={searchingOnline}
+              status={onlineSearchStatus}
+              count={onlineSearchCount}
+              onPress={handleSearchOnline}
+            />
+          }
+          renderItem={({ item: tournament }) => (
+            <HtzCard style={styles.itemCard}>
+              <TouchableOpacity
+                style={styles.cardMainClickable}
+                onPress={() => setSelectedTournament(tournament)}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir torneo ${tournament.name}`}
+              >
+                {/* Logo / Escudo */}
+                <View style={styles.itemLogoBox}>
+                  <TournamentLogo
+                    logo={tournament.logo}
+                    game={tournament.game}
+                    tier={tournament.tier}
+                    size={44}
+                    name={tournament.name}
+                  />
+                </View>
 
-        {/* 1. SECCIÓN DE TORNEOS */}
-        {activeCatalogTab === 'tournaments' && (
-          <View style={styles.cardsContainer}>
-            {displayedTournaments.length > 0 ? (
-              displayedTournaments.map((tournament) => (
-                <HtzCard key={tournament.id} style={styles.itemCard}>
-                  <TouchableOpacity
-                    style={styles.cardMainClickable}
-                    onPress={() => setSelectedTournament(tournament)}
-                    activeOpacity={0.75}
-                  >
-                    {/* Logo / Escudo */}
-                    <View style={styles.itemLogoBox}>
-                      <TournamentLogo
-                        logo={tournament.logo}
-                        game={tournament.game}
-                        tier={tournament.tier}
-                        size={44}
-                        name={tournament.name}
+                {/* Información */}
+                <View style={styles.itemInfo}>
+                  <MarqueeText text={tournament.name} textStyle={styles.itemTitle} />
+                  {tournament.description ? (
+                    <MarqueeText text={tournament.description} textStyle={styles.itemSubtitle} />
+                  ) : null}
+
+                  <View style={styles.itemBadgesRow}>
+                    {/* Tier */}
+                    <View
+                      style={[
+                        styles.itemTierBadge,
+                        tournament.tier === 'S'
+                          ? styles.tierBadgeS
+                          : tournament.tier === 'A'
+                          ? styles.tierBadgeA
+                          : styles.tierBadgeOther,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.itemTierText,
+                          tournament.tier === 'S'
+                            ? styles.tierTextS
+                            : tournament.tier === 'A'
+                            ? styles.tierTextA
+                            : styles.tierTextOther,
+                        ]}
+                      >
+                        {tournament.tier}
+                      </Text>
+                    </View>
+
+                    {/* Región */}
+                    <View style={styles.itemRegionBadge}>
+                      <Globe size={10} color={htzTokens.colors.primary} />
+                      <Text style={styles.itemRegionText}>{tournament.region}</Text>
+                    </View>
+
+                    {/* Temporada (año o curso, p. ej. 2026 o 2025/2026) */}
+                    {tournament.season ? (
+                      <View style={styles.itemSeasonBadge}>
+                        <Calendar size={10} color={htzTokens.colors.outline} />
+                        <Text style={styles.itemSeasonText}>{tournament.season}</Text>
+                      </View>
+                    ) : null}
+
+                    {/* Deporte */}
+                    <View style={styles.itemGameBadge}>
+                      <Text style={styles.itemGameText}>{tournament.game}</Text>
+                    </View>
+                  </View>
+                </View>
+              </TouchableOpacity>
+
+              {/* Botón Estrella Favorito */}
+              <TouchableOpacity
+                style={styles.starBtn}
+                onPress={() => onToggleTournament(tournament)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  tournament.isFav
+                    ? `Quitar ${tournament.name} de favoritos`
+                    : `Añadir ${tournament.name} a favoritos`
+                }
+              >
+                <Star
+                  size={22}
+                  color={tournament.isFav ? htzTokens.colors.favorite : htzTokens.colors.outline}
+                  fill={tournament.isFav ? htzTokens.colors.favorite : 'transparent'}
+                />
+              </TouchableOpacity>
+            </HtzCard>
+          )}
+          ListEmptyComponent={
+            <HtzCard style={styles.emptyCard}>
+              <Trophy size={32} color={htzTokens.colors.outline} />
+              <Text style={styles.emptyTitle}>No se encontraron torneos</Text>
+              <Text style={styles.emptySubtitle}>
+                Prueba a ajustar los filtros o utiliza el buscador para consultar otras competiciones.
+              </Text>
+            </HtzCard>
+          }
+        />
+      ) : (
+        <FlatList
+          key="catalog-teams"
+          style={styles.resultsList}
+          contentContainerStyle={styles.resultsListContent}
+          data={displayedTeams}
+          keyExtractor={(item) => item.id}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            <OnlineSearchBanner
+              query={searchQuery}
+              searching={searchingOnline}
+              status={onlineSearchStatus}
+              count={onlineSearchCount}
+              onPress={handleSearchOnline}
+            />
+          }
+          renderItem={({ item: team }) => (
+            <HtzCard style={styles.itemCard}>
+              <TouchableOpacity
+                style={styles.cardMainClickable}
+                onPress={() => setSelectedTeam(team)}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver ficha de ${team.name}`}
+              >
+                {/* Logo / Escudo */}
+                <View style={styles.itemLogoBox}>
+                  {team.logo ? (
+                    <Image source={{ uri: team.logo }} style={styles.itemLogo} />
+                  ) : (
+                    <Shield size={24} color={htzTokens.colors.primary} />
+                  )}
+                </View>
+
+                {/* Información */}
+                <View style={styles.itemInfo}>
+                  <MarqueeText text={team.name} textStyle={styles.itemTitle} />
+                  {team.location ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <MapPin size={11} color={htzTokens.colors.outline} />
+                      <MarqueeText
+                        text={team.location}
+                        textStyle={styles.itemSubtitle}
+                        containerStyle={styles.itemSubtitleFlex}
                       />
                     </View>
+                  ) : null}
 
-                    {/* Información */}
-                    <View style={styles.itemInfo}>
-                      <MarqueeText text={tournament.name} textStyle={styles.itemTitle} />
-                      {tournament.description ? (
-                        <MarqueeText text={tournament.description} textStyle={styles.itemSubtitle} />
-                      ) : null}
-
-                      <View style={styles.itemBadgesRow}>
-                        {/* Tier */}
-                        <View
-                          style={[
-                            styles.itemTierBadge,
-                            tournament.tier === 'S'
-                              ? styles.tierBadgeS
-                              : tournament.tier === 'A'
-                              ? styles.tierBadgeA
-                              : styles.tierBadgeOther,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.itemTierText,
-                              tournament.tier === 'S'
-                                ? styles.tierTextS
-                                : tournament.tier === 'A'
-                                ? styles.tierTextA
-                                : styles.tierTextOther,
-                            ]}
-                          >
-                            {tournament.tier}
-                          </Text>
-                        </View>
-
-                        {/* Región */}
-                        <View style={styles.itemRegionBadge}>
-                          <Globe size={10} color={htzTokens.colors.primary} />
-                          <Text style={styles.itemRegionText}>{tournament.region}</Text>
-                        </View>
-
-                        {/* Temporada (año o curso, p. ej. 2026 o 2025/2026) */}
-                        {tournament.season ? (
-                          <View style={styles.itemSeasonBadge}>
-                            <Calendar size={10} color={htzTokens.colors.outline} />
-                            <Text style={styles.itemSeasonText}>{tournament.season}</Text>
-                          </View>
-                        ) : null}
-
-                        {/* Deporte */}
-                        <View style={styles.itemGameBadge}>
-                          <Text style={styles.itemGameText}>{tournament.game}</Text>
-                        </View>
+                  <View style={styles.itemBadgesRow}>
+                    {team.shortName && (
+                      <View style={styles.itemGameBadge}>
+                        <Text style={styles.itemGameText}>{team.shortName}</Text>
                       </View>
+                    )}
+                    <View style={styles.itemGameBadge}>
+                      <Text style={styles.itemGameText}>{team.game}</Text>
                     </View>
-                  </TouchableOpacity>
-
-                  {/* Botón Estrella Favorito */}
-                  <TouchableOpacity
-                    style={styles.starBtn}
-                    onPress={() => onToggleTournament(tournament)}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      tournament.isFav
-                        ? `Quitar ${tournament.name} de favoritos`
-                        : `Añadir ${tournament.name} a favoritos`
-                    }
-                  >
-                    <Star
-                      size={22}
-                      color={tournament.isFav ? '#FBBF24' : htzTokens.colors.outline}
-                      fill={tournament.isFav ? '#FBBF24' : 'transparent'}
-                    />
-                  </TouchableOpacity>
-                </HtzCard>
-              ))
-            ) : (
-              <HtzCard style={styles.emptyCard}>
-                <Trophy size={32} color={htzTokens.colors.outline} />
-                <Text style={styles.emptyTitle}>No se encontraron torneos</Text>
-                <Text style={styles.emptySubtitle}>
-                  Prueba a ajustar los filtros o utiliza el buscador para consultar otras competiciones.
-                </Text>
-              </HtzCard>
-            )}
-          </View>
-        )}
-
-        {/* 2. SECCIÓN DE EQUIPOS */}
-        {activeCatalogTab === 'teams' && (
-          <View style={styles.cardsContainer}>
-            {displayedTeams.length > 0 ? (
-              displayedTeams.map((team) => (
-                <HtzCard key={team.id} style={styles.itemCard}>
-                  <TouchableOpacity
-                    style={styles.cardMainClickable}
-                    onPress={() => handleOpenTeam(team)}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Ver ficha de ${team.name}`}
-                  >
-                    {/* Logo / Escudo */}
-                    <View style={styles.itemLogoBox}>
-                      {team.logo ? (
-                        <Image source={{ uri: team.logo }} style={styles.itemLogo} />
-                      ) : (
-                        <Shield size={24} color={htzTokens.colors.primary} />
-                      )}
-                    </View>
-
-                    {/* Información */}
-                    <View style={styles.itemInfo}>
-                      <MarqueeText text={team.name} textStyle={styles.itemTitle} />
-                      {team.location ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <MapPin size={11} color={htzTokens.colors.outline} />
-                          <MarqueeText
-                            text={team.location}
-                            textStyle={styles.itemSubtitle}
-                            containerStyle={styles.itemSubtitleFlex}
-                          />
-                        </View>
-                      ) : null}
-
-                      <View style={styles.itemBadgesRow}>
-                        {team.shortName && (
-                          <View style={styles.itemGameBadge}>
-                            <Text style={styles.itemGameText}>{team.shortName}</Text>
-                          </View>
-                        )}
-                        <View style={styles.itemGameBadge}>
-                          <Text style={styles.itemGameText}>{team.game}</Text>
-                        </View>
-                        {team.region && (
-                          <View style={styles.itemRegionBadge}>
-                            <Globe size={10} color={htzTokens.colors.primary} />
-                            <Text style={styles.itemRegionText}>{team.region}</Text>
-                          </View>
-                        )}
+                    {team.region && (
+                      <View style={styles.itemRegionBadge}>
+                        <Globe size={10} color={htzTokens.colors.primary} />
+                        <Text style={styles.itemRegionText}>{team.region}</Text>
                       </View>
-                    </View>
-                  </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              </TouchableOpacity>
 
-                  {/* Botón Estrella Favorito */}
-                  <TouchableOpacity
-                    style={styles.starBtn}
-                    onPress={() => onToggleTeam(team)}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      team.isFav
-                        ? `Quitar ${team.name} de favoritos`
-                        : `Añadir ${team.name} a favoritos`
-                    }
-                  >
-                    <Star
-                      size={22}
-                      color={team.isFav ? '#FBBF24' : htzTokens.colors.outline}
-                      fill={team.isFav ? '#FBBF24' : 'transparent'}
-                    />
-                  </TouchableOpacity>
-                </HtzCard>
-              ))
-            ) : (
-              <HtzCard style={styles.emptyCard}>
-                <Shield size={32} color={htzTokens.colors.outline} />
-                <Text style={styles.emptyTitle}>No se encontraron equipos</Text>
-                <Text style={styles.emptySubtitle}>
-                  Prueba con otro término de búsqueda o limpia los filtros activos.
-                </Text>
-              </HtzCard>
-            )}
-
-            {ghostTeamFavorites.length > 0 && (
+              {/* Botón Estrella Favorito */}
+              <TouchableOpacity
+                style={styles.starBtn}
+                onPress={() => onToggleTeam(team)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  team.isFav
+                    ? `Quitar ${team.name} de favoritos`
+                    : `Añadir ${team.name} a favoritos`
+                }
+              >
+                <Star
+                  size={22}
+                  color={team.isFav ? htzTokens.colors.favorite : htzTokens.colors.outline}
+                  fill={team.isFav ? htzTokens.colors.favorite : 'transparent'}
+                />
+              </TouchableOpacity>
+            </HtzCard>
+          )}
+          ListEmptyComponent={
+            <HtzCard style={styles.emptyCard}>
+              <Shield size={32} color={htzTokens.colors.outline} />
+              <Text style={styles.emptyTitle}>No se encontraron equipos</Text>
+              <Text style={styles.emptySubtitle}>
+                Prueba con otro término de búsqueda o limpia los filtros activos.
+              </Text>
+            </HtzCard>
+          }
+          ListFooterComponent={
+            ghostTeamFavorites.length > 0 ? (
               <View style={styles.ghostSection}>
                 <Text style={styles.ghostTitle}>
                   Favoritos sin ficha ({ghostTeamFavorites.length})
                 </Text>
                 <Text style={styles.ghostSubtitle}>
-                  Están en tus favoritos pero ya no existen en el catálogo. Pulsa la
-                  estrella para quitarlos.
+                  Están en tus favoritos pero ya no existen en el catálogo. Pulsa la estrella para quitarlos.
                 </Text>
                 {ghostTeamFavorites.map((name) => (
                   <HtzCard key={`ghost-${name.toLowerCase()}`} style={styles.itemCard}>
@@ -722,17 +757,19 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
                       accessibilityRole="button"
                       accessibilityLabel={`Quitar ${name} de favoritos`}
                     >
-                      <Star size={22} color="#FBBF24" fill="#FBBF24" />
+                      <Star
+                        size={22}
+                        color={htzTokens.colors.favorite}
+                        fill={htzTokens.colors.favorite}
+                      />
                     </TouchableOpacity>
                   </HtzCard>
                 ))}
               </View>
-            )}
-          </View>
-        )}
-
-        <View style={{ height: 40 }} />
-      </ScrollView>
+            ) : null
+          }
+        />
+      )}
 
       {/* Modal de Detalle de Torneo Bajo Demanda */}
       {selectedTournament && (
@@ -750,10 +787,12 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
           pandaToken={pandaToken}
           footballToken={footballToken}
           favoriteTeams={favoriteTeams}
+          onToggleTeam={onToggleTeam}
+          feedMatches={feedMatches}
         />
       )}
 
-      {/* Ficha de Equipo con sus partidos recientes/próximos */}
+      {/* Ficha de Equipo con sus partidos recientes/próximos y plantilla */}
       {selectedTeam && (
         <TeamDetailModal
           team={selectedTeam}
@@ -766,10 +805,9 @@ export const CatalogExplorerView: React.FC<CatalogExplorerViewProps> = ({
             selectedTeam.id
           )}
           onToggleFavorite={onToggleTeam}
-          matches={teamMatches}
-          loading={teamMatchesLoading}
-          hasPandaToken={Boolean(pandaToken?.trim())}
-          hasFootballToken={Boolean(footballToken?.trim())}
+          matches={feedMatches}
+          pandaToken={pandaToken}
+          footballToken={footballToken}
         />
       )}
     </View>
@@ -797,6 +835,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: htzTokens.colors.outline,
   },
+  searchBarFocused: {
+    borderColor: htzTokens.colors.primary,
+  },
   searchInput: {
     flex: 1,
     color: htzTokens.colors.onSurface,
@@ -808,9 +849,17 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   filtersWrapper: {
-    paddingVertical: 6,
+    paddingVertical: 8,
+    gap: 6,
     borderBottomWidth: 1,
     borderBottomColor: htzTokens.colors.outline,
+  },
+  filterDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: htzTokens.colors.outlineVariant,
+    alignSelf: 'center',
+    marginHorizontal: 2,
   },
   favManagerWrapper: {
     paddingHorizontal: 16,
@@ -849,7 +898,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    maxWidth: '100%',
+    maxWidth: 240,
   },
   favChipText: {
     color: htzTokens.colors.onSurface,
@@ -858,14 +907,16 @@ const styles = StyleSheet.create({
   },
   chipsScroll: {
     paddingHorizontal: 16,
-    gap: 8,
+    gap: 6,
+    alignItems: 'center',
   },
   resultsList: {
     flex: 1,
     paddingHorizontal: 16,
-    paddingTop: 12,
   },
-  cardsContainer: {
+  resultsListContent: {
+    paddingTop: 12,
+    paddingBottom: 40,
     gap: 10,
   },
   itemCard: {
@@ -943,7 +994,7 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
   },
-  tierTextS: { color: '#FBBF24' },
+  tierTextS: { color: htzTokens.colors.favorite },
   tierTextA: { color: htzTokens.colors.inversePrimary },
   tierTextOther: { color: htzTokens.colors.outline },
   itemRegionBadge: {

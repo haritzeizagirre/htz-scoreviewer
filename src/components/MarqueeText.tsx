@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   LayoutChangeEvent,
@@ -60,6 +61,23 @@ export const MarqueeText: React.FC<MarqueeTextProps> = React.memo(
     });
     // Animated.Value estable durante toda la vida del componente.
     const [translateX] = useState(() => new Animated.Value(0));
+    const [reduceMotion, setReduceMotion] = useState(false);
+
+    useEffect(() => {
+      let mounted = true;
+      AccessibilityInfo.isReduceMotionEnabled?.()
+        .then((enabled) => {
+          if (mounted) setReduceMotion(Boolean(enabled));
+        })
+        .catch(() => {});
+      const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
+        setReduceMotion(Boolean(enabled));
+      });
+      return () => {
+        mounted = false;
+        sub?.remove?.();
+      };
+    }, []);
 
     const updateMeasurements = useCallback(() => {
       const viewportWidth = viewportWidthRef.current;
@@ -76,7 +94,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = React.memo(
     useEffect(() => {
       translateX.stopAnimation();
       translateX.setValue(0);
-      if (!scroll.shouldScroll) return;
+      if (!scroll.shouldScroll || reduceMotion) return;
 
       const duration = Math.max(2000, (scroll.distance / speed) * 1000);
       const animation = Animated.loop(
@@ -100,7 +118,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = React.memo(
       );
       animation.start();
       return () => animation.stop();
-    }, [scroll.shouldScroll, scroll.distance, delayMs, gapMs, speed, text, translateX]);
+    }, [scroll.shouldScroll, scroll.distance, reduceMotion, delayMs, gapMs, speed, text, translateX]);
 
     const handleViewportLayout = useCallback(
       (e: LayoutChangeEvent) => {
@@ -123,16 +141,16 @@ export const MarqueeText: React.FC<MarqueeTextProps> = React.memo(
         <View
           style={[
             styles.clip,
-            align === 'center' && styles.clipCenter,
-            align === 'right' && styles.clipRight,
+            !scroll.shouldScroll && align === 'center' && styles.clipCenter,
+            !scroll.shouldScroll && align === 'right' && styles.clipRight,
             styles.noPointerEvents,
           ]}
         >
           <Animated.View
-            style={[styles.content, { transform: [{ translateX }] }]}
+            style={[!reduceMotion && styles.content, reduceMotion && styles.staticContent, { transform: [{ translateX }] }]}
             onLayout={handleContentLayout}
           >
-            <Text style={textStyle} numberOfLines={1}>
+            <Text style={textStyle} numberOfLines={1} ellipsizeMode="tail">
               {text}
             </Text>
           </Animated.View>
@@ -162,6 +180,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flexShrink: 0,
+  },
+  staticContent: {
+    flexShrink: 1,
+    minWidth: 0,
   },
   noPointerEvents: {
     pointerEvents: 'none',

@@ -252,7 +252,8 @@ export function createMatchPrefsResolver(
           match.league,
           match.details?.tournamentStage,
           g.members,
-          match.masterTournamentId
+          match.masterTournamentId,
+          match.game
         );
       if (byId || byFuzzy) {
         relevant = true;

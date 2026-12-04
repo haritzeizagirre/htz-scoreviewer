@@ -70,16 +70,26 @@ export const PushService = {
     // Palabras demasiado genéricas como para usarlas solas como patrón.
     const GENERIC = new Set([
       'champions',
+      'championship',
+      'premier',
       'masters',
       'major',
       'league',
       'cup',
+      'copa',
       'series',
       'open',
       'final',
       'finals',
       'playoffs',
       'pro',
+      'division',
+      'worlds',
+      'world',
+      'superliga',
+      'invitational',
+      'emea',
+      'vct',
     ]);
     const safePattern = (value?: string) => {
       const v = (value || '').trim();

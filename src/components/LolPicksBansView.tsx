@@ -289,7 +289,7 @@ const ChampImage: React.FC<{
     return (
       <Image
         source={{ uri: url }}
-        style={{ width: size, height: size, borderRadius: radius, backgroundColor: '#333' }}
+        style={{ width: size, height: size, borderRadius: radius, backgroundColor: htzTokens.colors.surfaceContainerHighest }}
         onError={() => onIconFail(url)}
       />
     );
@@ -300,12 +300,12 @@ const ChampImage: React.FC<{
         width: size,
         height: size,
         borderRadius: radius,
-        backgroundColor: '#333',
+        backgroundColor: htzTokens.colors.surfaceContainerHighest,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Text style={{ color: '#FFF', fontSize: Math.max(8, size * 0.34), fontWeight: '700' }}>
+      <Text style={{ color: htzTokens.colors.onPrimary, fontSize: Math.max(8, size * 0.34), fontWeight: '700' }}>
         {pick.champion.slice(0, 2).toUpperCase()}
       </Text>
     </View>
@@ -407,16 +407,16 @@ const styles = StyleSheet.create({
   diagBox: {
     marginTop: 14,
     alignSelf: 'stretch',
-    backgroundColor: '#1A1A1A',
+    backgroundColor: htzTokens.colors.background,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#2D2D2D',
+    borderColor: htzTokens.colors.outlineVariant,
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
   diagText: { color: htzTokens.colors.outline, fontSize: 10, lineHeight: 15 },
   scoreHeader: {
-    backgroundColor: '#1E1E1E',
+    backgroundColor: htzTokens.colors.surfaceContainer,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: htzTokens.colors.surfaceVariant,
@@ -432,38 +432,38 @@ const styles = StyleSheet.create({
   gameMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   gameMetaText: { color: htzTokens.colors.outline, fontSize: 11 },
   teamSection: {
-    backgroundColor: '#1A1A1A',
+    backgroundColor: htzTokens.colors.background,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#2D2D2D',
+    borderColor: htzTokens.colors.outlineVariant,
     overflow: 'hidden',
   },
   teamHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#222222',
+    backgroundColor: htzTokens.colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#333333',
+    borderBottomColor: htzTokens.colors.outlineVariant,
     gap: 8,
   },
   teamTitle: { color: htzTokens.colors.onSurface, fontSize: 13, fontWeight: '800', letterSpacing: 0.3 },
   teamTitleMarquee: { flex: 1, minWidth: 0 },
   teamStats: { color: htzTokens.colors.outline, fontSize: 10, fontWeight: '600' },
-  winBadge: { backgroundColor: '#0C5A29', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  winBadgeText: { color: '#FFF', fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
+  winBadge: { backgroundColor: htzTokens.colors.primaryContainer, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  winBadgeText: { color: htzTokens.colors.onPrimary, fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   pickRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#282828',
+    borderBottomColor: htzTokens.colors.surfaceVariant,
     gap: 10,
   },
-  pickRowAlt: { backgroundColor: '#1C1C1C' },
+  pickRowAlt: { backgroundColor: htzTokens.colors.surfaceContainerLow },
   pickRowLast: { borderBottomWidth: 0 },
   playerName: { color: htzTokens.colors.onSurface, fontSize: 12, fontWeight: '700' },
   champName: { color: htzTokens.colors.outline, fontSize: 10, fontWeight: '600', marginTop: 1 },
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    backgroundColor: '#161616',
+    backgroundColor: htzTokens.colors.surfaceContainerLowest,
   },
   bansLabel: { color: htzTokens.colors.outline, fontSize: 8, fontWeight: '800', letterSpacing: 0.5 },
   bansIcons: { flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, flexWrap: 'wrap' },

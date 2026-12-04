@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { FootballMatchDetail, Match } from '../../services/types';
-import { FootballStatsService } from '../../services/footballStatsService';
+import { EspnFootballService } from '../../services/espnFootballService';
 import { ScoreService } from '../../services/scoreService';
 
 export interface FootballMatchDetailState {
-  /** Detalle real (FotMob o Football-Data); null si no está disponible. */
+  /** Detalle real (ESPN o Football-Data); null si no está disponible. */
   detail: FootballMatchDetail | null;
   /** Primera consulta del partido en curso (aún no hay nada que pintar). */
   loading: boolean;
   /** La última consulta falló y no hay detalle previo. */
   error: boolean;
-  /** El partido tiene id numérico y por tanto admite consulta a FotMob. */
+  /** El partido admite consulta a ESPN o Football-Data. */
   canFetch: boolean;
   /** Fuerza una recarga saltándose la caché. */
   onReload: () => void;
@@ -18,19 +18,20 @@ export interface FootballMatchDetailState {
 
 /**
  * Detalle ampliado de un partido de fútbol compartido por todas las páginas del
- * modal (Resumen, Alineaciones, Jugadores y Estadísticas): una sola consulta
- * por partido. Fuente principal FotMob (minuto, eventos, alineaciones, stats,
- * valoraciones); respaldo el detalle de Football-Data si hay token.
+ * modal (Resumen, Alineaciones y Estadísticas): una sola consulta por partido.
+ * Fuente principal ESPN (minuto, eventos, alineaciones, stats); respaldo el
+ * detalle de Football-Data si hay token y el ID es numérico.
  */
 export function useFootballMatchDetail(
   match: Match | null,
   footballToken?: string
 ): FootballMatchDetailState {
   const isFootball = match?.game === 'FÚTBOL';
-  const rawId = (match?.id || '').replace(/^foot-/, '');
-  // FotMob no necesita token: cualquier partido real puede consultarse.
-  const canFetch = isFootball && /^\d+$/.test(rawId);
-  const matchId = match?.id;
+  const matchId = match?.id || '';
+  const isEspnId = /^espn-\d+$/.test(matchId);
+  const rawId = matchId.replace(/^foot-/, '');
+  const isFootballDataId = /^\d+$/.test(rawId);
+  const canFetch = isFootball && (isFootballDataId || isEspnId);
 
   const [loaded, setLoaded] = useState<{
     matchId?: string;
@@ -47,10 +48,10 @@ export function useFootballMatchDetail(
     let cancelled = false;
     (async () => {
       const force = reloadNonce > 0;
-      // 1) FotMob: minuto, goles, tarjetas, cambios, alineaciones y stats.
-      let detail = await FootballStatsService.getMatchDetail(match, force);
+      // 1) ESPN: minuto, goles, tarjetas, cambios, alineaciones y stats sin token.
+      let detail = await EspnFootballService.getMatchDetail(match, force);
       // 2) Respaldo: detalle de Football-Data (planes de pago traen eventos).
-      if (!detail && footballToken && footballToken.trim().length > 5) {
+      if (!detail && isFootballDataId && footballToken && footballToken.trim().length > 5) {
         detail = await ScoreService.fetchFootballMatchDetail(rawId, footballToken, force);
       }
       if (cancelled) return;
@@ -64,7 +65,7 @@ export function useFootballMatchDetail(
     return () => {
       cancelled = true;
     };
-  }, [canFetch, rawId, match, footballToken, reloadNonce]);
+  }, [canFetch, isFootballDataId, rawId, match, footballToken, reloadNonce]);
 
   const loading = canFetch && !loadedForMatch;
   const error =

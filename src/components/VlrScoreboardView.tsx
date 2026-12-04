@@ -135,7 +135,7 @@ export const VlrScoreboardView: React.FC<VlrScoreboardViewProps> = ({
         <HtzButton
           variant="primary"
           size="sm"
-          icon={<ExternalLink size={14} color="#FFFFFF" />}
+          icon={<ExternalLink size={14} color={htzTokens.colors.onPrimary} />}
           onPress={() => Linking.openURL(data.vlrUrl)}
         >
           Ver directo en VLR.gg
@@ -220,7 +220,7 @@ export const VlrScoreboardView: React.FC<VlrScoreboardViewProps> = ({
       {/* Notice if map has not started yet */}
       {isMapNotStarted && (
         <View style={styles.livePendingNotice}>
-          <Clock size={12} color="#FBBF24" />
+          <Clock size={12} color={htzTokens.colors.favorite} />
           <Text style={styles.livePendingNoticeText}>
             Este mapa aún no ha comenzado.
           </Text>
@@ -230,7 +230,7 @@ export const VlrScoreboardView: React.FC<VlrScoreboardViewProps> = ({
       {/* Notice if stats are pending for a live map without combat events yet */}
       {isLiveStatsPending && (
         <View style={styles.livePendingNotice}>
-          <Clock size={12} color="#FBBF24" />
+          <Clock size={12} color={htzTokens.colors.favorite} />
           <Text style={styles.livePendingNoticeText}>
             Encuentro en directo: Estadísticas en vivo registrándose en VLR.gg.
           </Text>
@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   vetoBanner: {
-    backgroundColor: '#1E1E1E',
+    backgroundColor: htzTokens.colors.surfaceContainer,
     borderColor: htzTokens.colors.surfaceVariant,
     borderWidth: 1,
     borderRadius: 8,
@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
   },
   patchBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#2A2A2A',
+    backgroundColor: htzTokens.colors.surfaceContainerHigh,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -523,18 +523,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   teamSection: {
-    backgroundColor: '#1A1A1A',
+    backgroundColor: htzTokens.colors.background,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#2D2D2D',
+    borderColor: htzTokens.colors.outlineVariant,
     overflow: 'hidden',
   },
   teamHeaderRow: {
-    backgroundColor: '#222222',
+    backgroundColor: htzTokens.colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#333333',
+    borderBottomColor: htzTokens.colors.outlineVariant,
   },
   teamTitle: {
     color: htzTokens.colors.onSurface,
@@ -559,11 +559,11 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#242424',
+    backgroundColor: htzTokens.colors.surface,
     paddingVertical: 8,
     paddingHorizontal: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#333333',
+    borderBottomColor: htzTokens.colors.outlineVariant,
   },
   thCell: {
     color: htzTokens.colors.outline,
@@ -594,10 +594,10 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#282828',
+    borderBottomColor: htzTokens.colors.surfaceVariant,
   },
   tableRowAlt: {
-    backgroundColor: '#1C1C1C',
+    backgroundColor: htzTokens.colors.surfaceContainerLow,
   },
   tableRowLast: {
     borderBottomWidth: 0,
@@ -650,12 +650,12 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 3,
-    backgroundColor: '#333',
+    backgroundColor: htzTokens.colors.surfaceContainerHighest,
     alignItems: 'center',
     justifyContent: 'center',
   },
   agentPlaceholderSmallText: {
-    color: '#FFF',
+    color: htzTokens.colors.onPrimary,
     fontSize: 6,
     fontWeight: '700',
   },
@@ -669,18 +669,18 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 4,
-    backgroundColor: '#333',
+    backgroundColor: htzTokens.colors.surfaceContainerHighest,
     alignItems: 'center',
     justifyContent: 'center',
   },
   agentPlaceholderText: {
-    color: '#FFF',
+    color: htzTokens.colors.onPrimary,
     fontSize: 8,
     fontWeight: '700',
   },
   ratingText: {
     fontWeight: '700',
-    color: '#E0E0E0',
+    color: htzTokens.colors.onBackground,
   },
   acsText: {
     fontWeight: '700',
@@ -703,10 +703,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   diffPositive: {
-    color: '#4ADE80',
+    color: htzTokens.colors.positive,
   },
   diffNegative: {
-    color: '#F87171',
+    color: htzTokens.colors.live,
   },
   livePendingNotice: {
     flexDirection: 'row',
@@ -721,7 +721,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   livePendingNoticeText: {
-    color: '#FBBF24',
+    color: htzTokens.colors.favorite,
     fontSize: 11,
     fontWeight: '600',
     flex: 1,

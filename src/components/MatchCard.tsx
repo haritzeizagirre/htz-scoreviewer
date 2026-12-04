@@ -189,8 +189,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSelectTo
           {match.isFavTournament && (
             <Star
               size={12}
-              color="#FBBF24"
-              fill="#FBBF24"
+              color={htzTokens.colors.favorite}
+              fill={htzTokens.colors.favorite}
               style={{ marginLeft: 4, flexShrink: 0 }}
             />
           )}
@@ -249,7 +249,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSelectTo
                   onError={() => setImgErrorA(true)}
                 />
               ) : (
-                <View style={[styles.logoFallback, { backgroundColor: '#1E293B' }]}>
+                <View style={[styles.logoFallback, { backgroundColor: htzTokens.colors.surfaceContainerHighest }]}>
                   <Text style={styles.fallbackText}>{match.teamA.shortName.slice(0, 3)}</Text>
                 </View>
               )}
@@ -258,7 +258,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSelectTo
             <View style={styles.nameBlock}>
               <View style={styles.nameAndFav}>
                 {match.teamA.isFav && (
-                  <Star size={13} color="#FBBF24" fill="#FBBF24" style={{ marginRight: 5 }} />
+                  <Star size={13} color={htzTokens.colors.favorite} fill={htzTokens.colors.favorite} style={{ marginRight: 5 }} />
                 )}
                 <MarqueeText
                   text={match.teamA.name}
@@ -305,7 +305,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSelectTo
                   onError={() => setImgErrorB(true)}
                 />
               ) : (
-                <View style={[styles.logoFallback, { backgroundColor: '#1E293B' }]}>
+                <View style={[styles.logoFallback, { backgroundColor: htzTokens.colors.surfaceContainerHighest }]}>
                   <Text style={styles.fallbackText}>{match.teamB.shortName.slice(0, 3)}</Text>
                 </View>
               )}
@@ -314,7 +314,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSelectTo
             <View style={styles.nameBlock}>
               <View style={styles.nameAndFav}>
                 {match.teamB.isFav && (
-                  <Star size={13} color="#FBBF24" fill="#FBBF24" style={{ marginRight: 5 }} />
+                  <Star size={13} color={htzTokens.colors.favorite} fill={htzTokens.colors.favorite} style={{ marginRight: 5 }} />
                 )}
                 <MarqueeText
                   text={match.teamB.name}
@@ -424,7 +424,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   tierTextS: {
-    color: '#FBBF24',
+    color: htzTokens.colors.favorite,
   },
   tierTextA: {
     color: htzTokens.colors.inversePrimary,
@@ -540,7 +540,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   fallbackText: {
-    color: '#CBD5E1',
+    color: htzTokens.colors.onSurfaceVariant,
     fontSize: 9,
     fontWeight: '800',
   },
@@ -562,7 +562,7 @@ const styles = StyleSheet.create({
   },
   winningTeamName: {
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: htzTokens.colors.onPrimary,
   },
   shortText: {
     fontSize: 10,
@@ -580,13 +580,13 @@ const styles = StyleSheet.create({
   liveRoundBadge: {
     backgroundColor: 'rgba(239, 68, 68, 0.15)',
     borderWidth: 1,
-    borderColor: '#EF4444',
+    borderColor: htzTokens.colors.liveBorder,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
   },
   liveRoundBadgeText: {
-    color: '#EF4444',
+    color: htzTokens.colors.live,
     fontSize: 12,
     fontWeight: '800',
   },
